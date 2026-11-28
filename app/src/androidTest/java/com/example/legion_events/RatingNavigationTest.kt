@@ -57,10 +57,12 @@ class RatingNavigationTest {
         compose.onNodeWithText("Save rating").assertIsNotEnabled()
         compose.runOnIdle { assertEquals("booking #1", navigation.currentBackStackEntry?.arguments?.getString("reservationId")) }
         compose.onNodeWithContentDescription("4 stars").performClick().assertIsSelected()
+        compose.onNodeWithText("Review (optional)").performScrollTo().performTextInput("Quiet campsite, lovely trails.")
         restoration.emulateSavedInstanceStateRestore()
         waitFor("4 out of 5 stars")
+        compose.onNodeWithText("Quiet campsite, lovely trails.").assertExists()
         compose.runOnIdle { assertEquals(0, ratings.saves); assertEquals(1, ratings.reads) }
-        compose.onNodeWithText("Save rating").performClick()
+        compose.onNodeWithText("Save rating").performScrollTo().performClick()
         waitFor("My reservations")
         compose.onNodeWithText("Past").assertIsSelected()
         compose.runOnIdle { assertEquals(1, ratings.saves); assertEquals(4, ratings.existing?.score) }
@@ -69,10 +71,15 @@ class RatingNavigationTest {
         waitFor("Rate your stay")
         compose.onNodeWithText("Rate your stay").performScrollTo().performClick()
         waitFor("4 out of 5 stars")
+        compose.onNodeWithText("Quiet campsite, lovely trails.").assertExists()
+        compose.onNodeWithText("Review (optional)").assertDoesNotExist()
         compose.onNodeWithContentDescription("2 stars").performClick()
-        compose.onNodeWithText("Save rating").performClick()
+        compose.onNodeWithText("Save rating").performScrollTo().performClick()
         waitFor("My reservations")
-        compose.runOnIdle { assertEquals(2, ratings.saves); assertEquals(2, ratings.existing?.score) }
+        compose.runOnIdle {
+            assertEquals(2, ratings.saves); assertEquals(2, ratings.existing?.score)
+            assertEquals("Quiet campsite, lovely trails.", ratings.existing?.review)
+        }
     }
 
     @Test fun maybeLaterDiscardsTheVisitWithoutSaving() {
@@ -98,12 +105,14 @@ class RatingNavigationTest {
         compose.onNodeWithText("Retry").performClick()
         waitFor("Choose a rating")
         compose.onNodeWithContentDescription("3 stars").performClick()
-        compose.onNodeWithText("Save rating").performClick()
+        compose.onNodeWithText("Review (optional)").performScrollTo().performTextInput("Would visit again.")
+        compose.onNodeWithText("Save rating").performScrollTo().performClick()
         waitFor("Could not save your rating. Check your connection or access, then retry.")
         restoration.emulateSavedInstanceStateRestore()
         waitFor("3 out of 5 stars")
+        compose.onNodeWithText("Would visit again.").assertExists()
         compose.runOnIdle { assertEquals(1, ratings.saves); ratings.failSave = false }
-        compose.onNodeWithText("Retry save").performClick()
+        compose.onNodeWithText("Retry save").performScrollTo().performClick()
         waitFor("My reservations")
         compose.runOnIdle { assertEquals(2, ratings.saves); assertEquals(3, ratings.existing?.score) }
     }
@@ -161,11 +170,13 @@ class RatingNavigationTest {
             reads++
             return if (reservationId == completed.reservation.id) load() else null
         }
-        override suspend fun saveForStay(reservationId: String, score: Int): Rating {
+        override suspend fun saveForStay(reservationId: String, score: Int, review: String?): Rating {
             assertEquals(completed.reservation.id, reservationId)
             saves++
             if (failSave) error("Unavailable")
-            return Rating("pine", "alice", score, existing?.createdAt ?: Timestamp.now(), Timestamp.now()).also { existing = it }
+            check(existing?.review == null || review.isNullOrBlank() || existing?.review == review.trim())
+            return Rating("pine", "alice", score, existing?.createdAt ?: Timestamp.now(), Timestamp.now(),
+                existing?.review ?: review?.trim()?.takeIf(String::isNotEmpty)).also { existing = it }
         }
     }
 }

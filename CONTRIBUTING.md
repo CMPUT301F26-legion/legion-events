@@ -56,7 +56,7 @@ removal temporarily disables them until its write finishes.
 
 ## Private messages
 
-US 01.13.02 uses private entrant–owner chat, as distinct from public reviews or
+Private entrant–owner chat is separate from written campsite reviews and
 announcements. Start from **Campsite details → Message owner**. Either participant
 can reopen a thread through **Profile → Messages** or **Inbox → Messages**. Existing
 owner notices and lottery notifications keep their one-way behavior.
@@ -164,7 +164,7 @@ Booking dates, guests, rules acceptance, and total price come from the saved res
 Current campsite names and areas are optional display labels; inaccessible listings do
 not hide reservations.
 
-### Rate a completed stay
+### Rate and review a completed stay
 
 **Bookings → Past → View reservation → Rate your stay** opens S10c (US 01.13.01).
 `rateStayRoute(reservationId)` passes only the booking ID. `RateStayController`
@@ -178,12 +178,29 @@ save, or use **Maybe later** without writing. An existing campsite rating is pre
 and can be updated. A successful save returns to Bookings and preserves the selected
 tab. The draft survives recreation; loading and saving errors offer separate retries.
 
+S10c also offers an optional written review (US 01.13.02), up to 2,000 characters.
+Save posts the trimmed text with the score in the same transaction. Blank text saves
+only the score. An existing rating without a review can receive one later. Once
+posted, the review is displayed read-only on S10c, including on repeat stays; stars
+can still be updated. The review draft survives recreation and failed saves.
+Reload rating retrieves a review posted from another session without replacing it.
+
 Ratings use `ratings/{campsiteId}_{uid}`, so repeat stays share one score. Creates
-use server timestamps; updates change only `score` and `updatedAt`. Retrying the
-same score does not rewrite timestamps. The current rules enforce the signed-in
+use server timestamps; updates change `score`, `updatedAt`, and optionally add `review`
+once. Retrying the same score and review does not rewrite timestamps. The rules enforce the signed-in
 UID, field contract, and score range; completed-stay eligibility is additionally
 checked by the app repository. Stored campsite `ratingAverage` and `ratingCount`
 remain backend-managed and need trusted aggregation to reflect new scores.
+Deploy the matching `firestore.rules` through the team's normal process before
+using written reviews. The rules prevent authors editing/removing posted text or
+deleting its rating to post again; existing admin deletion permissions remain.
+
+Run review rule tests against a local Firestore emulator with the existing test suite:
+
+```sh
+pnpm --dir tests/firestore install --frozen-lockfile
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 pnpm --dir tests/firestore test
+```
 
 ### Cancellation
 
