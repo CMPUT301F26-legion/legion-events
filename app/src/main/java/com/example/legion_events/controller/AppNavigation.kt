@@ -672,7 +672,7 @@ fun AppNavigation(
                             }
                         }
                     }
-                    RateStayScreen(rating, { navController.popBackStack() }, rate::retry, rate::selectScore, rate::submit)
+                    RateStayScreen(rating, { navController.popBackStack() }, rate::retry, rate::selectScore, rate::submit, rate::setReview)
                 }
             }
             composable(PROFILE_ROUTE) {

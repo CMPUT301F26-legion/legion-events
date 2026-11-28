@@ -1,13 +1,14 @@
 /*
  * FirebaseRatingRepository.kt
  *
- * Purpose: Load and save the entrant's campsite rating from a completed stay (US 01.13.01).
+ * Purpose: Save campsite ratings and one-time written reviews from completed stays (US 01.13.01/02).
  * Role: Data layer in MVC; checks ownership, eligibility, and retry-safe Firestore writes.
  * Outstanding issues: Protected campsite rating aggregates need a trusted backend updater.
  */
 package com.example.legion_events.data
 
 import com.example.legion_events.model.Rating
+import com.example.legion_events.model.MAX_REVIEW_LENGTH
 import com.example.legion_events.model.Reservation
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -54,9 +55,11 @@ class FirebaseRatingRepository(
     }
 
     /** Rechecks all reads on each transaction attempt and preserves existing data on retry or update. */
-    override suspend fun saveForStay(reservationId: String, score: Int): Rating {
+    override suspend fun saveForStay(reservationId: String, score: Int, review: String?): Rating {
         validateId(reservationId)
         require(score in 1..5) { "A rating must be between 1 and 5." }
+        require(review == null || review.length <= MAX_REVIEW_LENGTH) { "Reviews can contain at most $MAX_REVIEW_LENGTH characters." }
+        val text = review?.trim()?.takeIf(String::isNotEmpty)
         val userId = currentUserId()
         val (reference, campsiteId) = firestore.runTransaction { transaction ->
             checkAccount(userId)
@@ -67,13 +70,24 @@ class FirebaseRatingRepository(
             val rating = firestore.collection("ratings").document("${stay.campsiteId}_$userId")
             val existing = transaction.get(rating).toRating(stay.campsiteId, userId)
             checkAccount(userId)
-            when {
-                existing == null -> transaction.set(rating, mapOf(
+            check(existing?.review == null || text == null || existing.review == text) {
+                "A review has already been posted for this campsite. Reload to see it."
+            }
+            if (existing == null) {
+                val fields = mutableMapOf<String, Any>(
                     "campsiteId" to stay.campsiteId, "userId" to userId, "score" to score,
-                    "createdAt" to FieldValue.serverTimestamp(), "updatedAt" to FieldValue.serverTimestamp()))
-                existing.score != score -> transaction.update(rating, mapOf(
-                    "score" to score, "updatedAt" to FieldValue.serverTimestamp()))
-                // An uncertain earlier commit may already have saved this score. Keep its timestamps.
+                    "createdAt" to FieldValue.serverTimestamp(), "updatedAt" to FieldValue.serverTimestamp())
+                if (text != null) fields["review"] = text
+                transaction.set(rating, fields)
+            } else {
+                val changes = mutableMapOf<String, Any>()
+                if (existing.score != score) changes["score"] = score
+                if (existing.review == null && text != null) changes["review"] = text
+                // A repeated score/review after an uncertain commit leaves its timestamps untouched.
+                if (changes.isNotEmpty()) {
+                    changes["updatedAt"] = FieldValue.serverTimestamp()
+                    transaction.update(rating, changes)
+                }
             }
             rating to stay.campsiteId
         }.await()
@@ -95,7 +109,9 @@ class FirebaseRatingRepository(
         if (get("campsiteId") != campsiteId || get("userId") != userId) throw SecurityException("Rating ownership changed.")
         val score = checkNotNull(get("score") as? Long) { "Invalid rating score." }
         check(score in 1L..5L) { "Invalid rating score." }
-        return Rating(campsiteId, userId, score.toInt(), ratingTimestamp("createdAt"), ratingTimestamp("updatedAt"))
+        val review = get("review")
+        check(review == null || (review is String && review.isNotBlank() && review.length <= MAX_REVIEW_LENGTH)) { "Invalid saved review." }
+        return Rating(campsiteId, userId, score.toInt(), ratingTimestamp("createdAt"), ratingTimestamp("updatedAt"), review)
     }
 
     /** Allows pending server timestamps but never interprets another type as a timestamp. */
