@@ -1,7 +1,7 @@
 /*
  * RateStayController.kt
  *
- * Purpose: Load a completed stay and coordinate rating selection and saving on S10c.
+ * Purpose: Load a completed stay and coordinate its score and one-time written review on S10c.
  * Role: Controller in MVC; owns lifecycle state, draft restoration, and user actions.
  * Outstanding issues: None.
  */
@@ -12,6 +12,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.legion_events.data.RatingDetails
 import com.example.legion_events.data.RatingRepository
+import com.example.legion_events.model.MAX_REVIEW_LENGTH
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +28,7 @@ import kotlinx.coroutines.launch
  * @property saving Whether a submit is pending.
  * @property saveError Submit failure message; the selected score remains available for retry.
  * @property saved Whether an explicit submit succeeded and the router may return to Bookings.
+ * @property review Draft review text, or the read-only review already posted for this campsite.
  */
 data class RateStayState(
     val details: RatingDetails? = null,
@@ -36,13 +38,14 @@ data class RateStayState(
     val saving: Boolean = false,
     val saveError: String? = null,
     val saved: Boolean = false,
+    val review: String = "",
 )
 
 /**
  * Loads once per navigation entry and never submits automatically after recreation.
  * @property reservationId Saved booking ID supplied by AppNavigation.
  * @property repository Checks ownership and completed-stay eligibility on load and save.
- * @property savedState Keeps an unsaved score across screen and process recreation.
+ * @property savedState Keeps the unsaved score and review across screen and process recreation.
  */
 class RateStayController(
     private val reservationId: String,
@@ -65,7 +68,8 @@ class RateStayController(
             try {
                 val details = repository.getForStay(reservationId)
                 val draft = savedState.get<Int>("ratingScore")?.takeIf { it in 1..5 }
-                mutableState.value = RateStayState(details, draft ?: details?.rating?.score, loading = false)
+                val review = details?.rating?.review ?: savedState.get<String>("ratingReview").orEmpty()
+                mutableState.value = RateStayState(details, draft ?: details?.rating?.score, loading = false, review = review)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -81,6 +85,15 @@ class RateStayController(
         mutableState.value = state.value.copy(score = score, saveError = null)
     }
 
+    /** Edits only an unposted review draft; posted text stays read-only even after a repeat stay. */
+    fun setReview(text: String) {
+        val current = state.value
+        if (current.loading || current.details == null || current.details.rating?.review != null ||
+            current.saving || current.saved || text.length > MAX_REVIEW_LENGTH) return
+        savedState["ratingReview"] = text
+        mutableState.value = current.copy(review = text, saveError = null)
+    }
+
     /** Saves only an explicit valid selection and prevents duplicate submissions while saving. */
     fun submit() {
         val current = state.value
@@ -89,8 +102,9 @@ class RateStayController(
         mutableState.value = current.copy(saving = true, saveError = null)
         request = viewModelScope.launch {
             try {
-                val saved = repository.saveForStay(reservationId, score)
-                mutableState.value = state.value.copy(score = saved.score, saving = false, saved = true)
+                val review = if (current.details.rating?.review == null) current.review else null
+                val saved = repository.saveForStay(reservationId, score, review)
+                mutableState.value = state.value.copy(score = saved.score, review = saved.review.orEmpty(), saving = false, saved = true)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

@@ -1,7 +1,7 @@
 /*
  * RateStayScreen.kt
  *
- * Purpose: Let an entrant select and submit a campsite rating after a completed stay (S10c).
+ * Purpose: Let an entrant submit a campsite score and optional one-time review after a completed stay.
  * Role: View in MVC; renders rating state and forwards actions without Firebase access.
  * Outstanding issues: None.
  */
@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.legion_events.controller.RateStayState
+import com.example.legion_events.model.MAX_REVIEW_LENGTH
 
 /**
  * S10c: a completed stay and an accessible one-to-five-star selection.
@@ -29,12 +30,13 @@ import com.example.legion_events.controller.RateStayState
  * @param onRetry Reloads after an initial read failure or unavailable stay.
  * @param onScore Changes the draft score without saving it.
  * @param onSubmit Saves or retries the selected score.
+ * @param onReview Changes an unposted written-review draft without saving it.
  */
 @Composable
 fun RateStayScreen(state: RateStayState, onBack: () -> Unit, onRetry: () -> Unit,
-    onScore: (Int) -> Unit, onSubmit: () -> Unit) {
+    onScore: (Int) -> Unit, onSubmit: () -> Unit, onReview: (String) -> Unit) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row { BackArrow(onBack); Text("Rate your stay", style = MaterialTheme.typography.headlineSmall) }
             val details = state.details
@@ -62,7 +64,20 @@ fun RateStayScreen(state: RateStayState, onBack: () -> Unit, onRetry: () -> Unit
                         )
                     }
                     Text(state.score?.let { "$it out of 5 stars" } ?: "Choose a rating")
-                    state.saveError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    if (details.rating?.review != null) {
+                        Text("Your review", style = MaterialTheme.typography.titleMedium)
+                        Text(details.rating.review)
+                        Text("Your review is posted and cannot be changed or removed.", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        OutlinedTextField(value = state.review, onValueChange = onReview,
+                            label = { Text("Review (optional)") }, modifier = Modifier.fillMaxWidth(),
+                            enabled = !state.saving && !state.saved, minLines = 3, maxLines = 6,
+                            supportingText = { Text("${state.review.length}/$MAX_REVIEW_LENGTH · You can post one review per campsite. It cannot be edited or removed.") })
+                    }
+                    state.saveError?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error)
+                        TextButton(onClick = onRetry) { Text("Reload rating") }
+                    }
                     Button(onClick = onSubmit, enabled = state.score != null && !state.saving && !state.saved,
                         modifier = Modifier.fillMaxWidth()) {
                         Text(if (state.saving) "Saving rating…" else if (state.saveError != null) "Retry save" else "Save rating")
