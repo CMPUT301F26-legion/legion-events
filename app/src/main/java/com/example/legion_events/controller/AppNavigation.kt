@@ -113,12 +113,15 @@ import com.example.legion_events.view.AdminCampsiteScreen
 import com.example.legion_events.view.AdminCampsitesScreen
 import com.example.legion_events.view.AdminImagesScreen
 import com.example.legion_events.view.AdminLogsScreen
+import com.example.legion_events.view.AdminRatingsScreen
 import com.example.legion_events.view.AdminProfilesScreen
 import com.example.legion_events.data.AdminImageRepository
 import com.example.legion_events.data.AdminLogRepository
+import com.example.legion_events.data.AdminRatingRepository
 import com.example.legion_events.data.AdminRepository
 import com.example.legion_events.data.FirebaseAdminImageRepository
 import com.example.legion_events.data.FirebaseAdminLogRepository
+import com.example.legion_events.data.FirebaseAdminRatingRepository
 import com.example.legion_events.data.FirebaseAdminRepository
 import kotlinx.coroutines.flow.filterIsInstance
 
@@ -243,6 +246,8 @@ internal const val ADMIN_DASHBOARD_ROUTE = "admin"
 internal const val ADMIN_PROFILES_ROUTE = "admin/profiles"
 /** S19 campsite details for one campsite; only its document ID is saved in the navigation arguments. */
 internal const val ADMIN_CAMPSITE_PATTERN = "admin/campsite/{campsiteId}"
+/** S19 Ratings tab: every campsite rating. */
+internal const val ADMIN_RATINGS_ROUTE = "admin/ratings"
 /** S19 Images tab: every uploaded image. */
 internal const val ADMIN_IMAGES_ROUTE = "admin/images"
 /** S20: admin logs. */
@@ -286,6 +291,7 @@ private val ADMIN_TABS = listOf(
     Tab(ADMIN_DASHBOARD_ROUTE, "Campsites", R.drawable.ic_nav_explore),
     Tab(ADMIN_PROFILES_ROUTE, "Profiles", R.drawable.ic_nav_profile),
     Tab(ADMIN_IMAGES_ROUTE, "Images", R.drawable.ic_nav_images),
+    Tab(ADMIN_RATINGS_ROUTE, "Ratings", R.drawable.ic_nav_star),
     Tab(ADMIN_LOGS_ROUTE, "Logs", R.drawable.ic_nav_inbox),
 )
 
@@ -347,6 +353,7 @@ private fun campsiteEditRoute(campsiteId: String?) =
  * @param ratings Loads and saves the entrant's score from a completed stay on S10c.
  * @param images Reads and removes every uploaded image on the S19 Images tab.
  * @param logs Reads every notification and owner-to-entrant message on S20.
+ * @param adminRatings Reads and removes every campsite rating on the S19 Ratings tab.
  * @param messages Supplies private chat, independently of announcements.
  * @param bookings Supplies offered choices and explicit request submission.
  * @param bookingRequestsEnabled Enables submission only after the trusted backend is operational.
@@ -376,6 +383,7 @@ fun AppNavigation(
     ratings: RatingRepository = FirebaseRatingRepository.instance,
     images: AdminImageRepository = FirebaseAdminImageRepository.instance,
     logs: AdminLogRepository = FirebaseAdminLogRepository.instance,
+    adminRatings: AdminRatingRepository = FirebaseAdminRatingRepository.instance,
     messages: MessageRepository = FirebaseMessageRepository.instance,
     bookings: BookingRepository = FirebaseBookingRepository.instance,
     bookingRequestsEnabled: Boolean = BuildConfig.BOOKING_REQUESTS_ENABLED,
@@ -1004,6 +1012,20 @@ fun AppNavigation(
                     val imageState by gallery.state.collectAsStateWithLifecycle()
                     AdminImagesScreen(imageState, { navController.popBackStack() }, gallery::refresh,
                         gallery::requestRemove, gallery::confirmRemove, gallery::cancelRemove)
+                }
+            }
+            composable(ADMIN_RATINGS_ROUTE) {
+                RequireAccount(state, controller) {
+                    val moderation: AdminRatingsController = viewModel(factory = viewModelFactory {
+                        initializer { AdminRatingsController(adminRatings, admin) }
+                    })
+                    LifecycleResumeEffect(moderation) {
+                        moderation.refresh()
+                        onPauseOrDispose { }
+                    }
+                    val ratingState by moderation.state.collectAsStateWithLifecycle()
+                    AdminRatingsScreen(ratingState, { navController.popBackStack() }, moderation::refresh,
+                        moderation::requestRemove, moderation::confirmRemove, moderation::cancelRemove)
                 }
             }
             composable(ADMIN_LOGS_ROUTE) {
