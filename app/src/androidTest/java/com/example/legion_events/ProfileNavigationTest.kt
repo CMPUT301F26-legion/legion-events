@@ -22,6 +22,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
+import androidx.test.espresso.Espresso
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.legion_events.controller.AppNavigation
 import com.example.legion_events.controller.OnboardingController
@@ -127,10 +128,14 @@ class ProfileNavigationTest {
         compose.onNodeWithText("Alex Morgan").performTextReplacement("Sam Lee")
         compose.onNodeWithText("Phone").performTextReplacement("780 555 0100")
         compose.onNodeWithText("Save changes").performClick()
-        waitFor("Profile saved.")
+        // The message sits below the form; on short screens it starts off screen.
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Profile saved.").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Profile saved.").performScrollTo().assertIsDisplayed()
         compose.runOnIdle { assertEquals(Triple("Sam Lee", "alex@example.com", "780 555 0100"), profiles.saved) }
 
-        compose.onNode(isToggleable()).performClick()
+        // On short screens the keyboard left open by the form covers the switch.
+        Espresso.closeSoftKeyboard()
+        compose.onNode(isToggleable()).performScrollTo().performClick()
         compose.onNode(isToggleable()).assertIsOff()
         compose.runOnIdle { assertEquals(false, profiles.notifications) }
     }
@@ -205,10 +210,12 @@ class ProfileNavigationTest {
 
         compose.onNodeWithText("Delete profile").performScrollTo().performClick()
         compose.onNodeWithText("Delete").performClick()
-        waitFor("Explore campsites")
+        // The new identity starts at the welcome screen, as a brand-new user (US 01.08.01).
+        waitFor("Start exploring")
         compose.runOnIdle {
             assertEquals(1, profiles.deletes)
             assertEquals(2, accounts)
+            assertEquals(false, WelcomePreferences(preferences).hasSeenWelcome())
             assertNull(navigation.previousBackStackEntry)
         }
     }

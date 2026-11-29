@@ -62,7 +62,7 @@ class BookingFlowScreenTest {
         waitFor("Confirm your reservation request")
         capture("booking-review-light", dialog = true)
         compose.onNodeWithText("Confirm reservation").performClick()
-        waitFor("Awaiting confirmation")
+        waitFor("Confirming your reservation…")
         compose.onNodeWithText("Reservation confirmed").assertDoesNotExist()
         compose.onNodeWithText("Request reference: ui-attempt").assertExists()
         compose.runOnIdle {

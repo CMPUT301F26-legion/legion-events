@@ -9,15 +9,21 @@
  */
 package com.example.legion_events
 
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
@@ -72,15 +78,15 @@ class OwnerReservationsNavigationTest {
         compose.onNodeWithText("Two Jack Lakeside").assertIsDisplayed()
         compose.onNodeWithText(monthTitle(monthOf(Timestamp(today + day, 0)))).assertIsDisplayed()
         compose.onNodeWithText("Active").assertIsSelected()
-        card("alex").performScrollTo().assertIsDisplayed()
+        scrollTo(hasText("Reservation alex", substring = true)).assertIsDisplayed()
         card("noah").assertDoesNotExist()
 
-        compose.onNodeWithText("Past").performScrollTo().performClick()
+        scrollTo(hasText("Past")).performClick()
         waitFor("Reservation noah", substring = true)
         card("alex").assertDoesNotExist()
-        compose.onNodeWithText("Reject").assertDoesNotExist()
+        compose.onNodeWithText("Cancel reservation").assertDoesNotExist()
 
-        compose.onNodeWithText("Cancelled").performScrollTo().performClick()
+        scrollTo(hasText("Cancelled")).performClick()
         waitFor("Reservation mia", substring = true)
         compose.runOnIdle { assertEquals(listOf("lake"), bookings.reads) }
     }
@@ -89,12 +95,12 @@ class OwnerReservationsNavigationTest {
     fun requestedBookingsAppearInActiveWithABadgeAndCanBeRejected() {
         bookings.stored = mutableListOf(entry("ava", today + day, today + 2 * day, Reservation.STATUS_REQUESTED))
         openReservations()
-        card("ava").performScrollTo().assertIsDisplayed()
+        scrollTo(hasText("Reservation ava", substring = true)).assertIsDisplayed()
         // The card's status badge and the calendar legend for the requested night.
         compose.onAllNodesWithText("Requested").assertCountEquals(2)
         compose.onNodeWithText("0 nights booked").assertIsDisplayed()
         compose.onNodeWithText("Accept").assertDoesNotExist()
-        compose.onNodeWithText("Reject").performScrollTo().assertIsDisplayed()
+        scrollTo(hasText("Reject request")).assertIsDisplayed()
     }
 
     @Test
@@ -114,7 +120,7 @@ class OwnerReservationsNavigationTest {
     fun viewBookingShowsReservationDatesGuestsAndRules() {
         bookings.stored = mutableListOf(entry("alex", today + day, today + 3 * day))
         openReservations()
-        compose.onNodeWithText("View booking").performScrollTo().performClick()
+        scrollTo(hasText("View booking")).performClick()
         waitFor("Booking details")
         compose.onNodeWithText("Reservation number: alex").assertIsDisplayed()
         compose.onNodeWithText("Guests: 2").assertIsDisplayed()
@@ -128,21 +134,23 @@ class OwnerReservationsNavigationTest {
     fun rejectingWithAReasonMovesTheBookingToCancelled() {
         bookings.stored = mutableListOf(entry("alex", today + day, today + 3 * day))
         openReservations()
-        compose.onNodeWithText("Reject").performScrollTo().performClick()
-        waitFor("Reject this reservation?")
+        // A confirmed stay is cancelled by the owner (a requested one would be "Reject request").
+        scrollTo(hasText("Cancel reservation")).performClick()
+        waitFor("Cancel this reservation?")
         compose.onNodeWithText("Keep booking").performClick()
         compose.runOnIdle { assertEquals(emptyList<Pair<String, String?>>(), bookings.rejected) }
 
-        compose.onNodeWithText("Reject").performScrollTo().performClick()
-        waitFor("Reject this reservation?")
+        scrollTo(hasText("Cancel reservation")).performClick()
+        waitFor("Cancel this reservation?")
         compose.onNodeWithText("Reason (optional)").performTextInput("Fire ban")
-        compose.onNodeWithText("Reject booking").performClick()
-        waitFor("Reservation rejected. The entrant was notified.")
+        compose.onNode(hasText("Cancel reservation") and hasAnyAncestor(isDialog())).performClick()
+        waitFor("Reservation cancelled. The entrant was notified.")
         compose.runOnIdle { assertEquals(listOf("alex" to "Fire ban"), bookings.rejected) }
-        compose.onNodeWithText("No active reservations").assertIsDisplayed()
-        compose.onNodeWithText("Cancelled").performScrollTo().performClick()
+        scrollTo(hasText("No active reservations")).assertIsDisplayed()
+        scrollTo(hasText("Cancelled")).performClick()
         waitFor("Reservation alex", substring = true)
-        compose.onNodeWithText("Rejected").assertIsDisplayed()
+        // Owner cancellations keep the rejected status, labelled "Cancelled": the tab plus the card badge.
+        compose.onAllNodesWithText("Cancelled").assertCountEquals(2)
     }
 
     @Test
@@ -152,11 +160,12 @@ class OwnerReservationsNavigationTest {
             entry("sam", today + day, today + 3 * day, campsite = "creek"),
         )
         openReservations()
-        card("alex").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Two Jack Lakeside").performClick()
+        scrollTo(hasText("Reservation alex", substring = true)).assertIsDisplayed()
+        scrollTo(hasText("Two Jack Lakeside")).performClick()
         waitFor("Whistlers Campground")
         compose.onAllNodesWithText("Whistlers Campground")[0].performClick()
-        waitFor("Reservation sam", substring = true)
+        // Its bookings load below the calendar, so scroll the list until the new card appears.
+        compose.waitUntil(5_000) { runCatching { scrollTo(hasText("Reservation sam", substring = true)) }.isSuccess }
         card("alex").assertDoesNotExist()
     }
 
@@ -189,6 +198,10 @@ class OwnerReservationsNavigationTest {
      * @param text Text that should appear.
      * @param substring Whether [text] may be part of a longer label.
      */
+    /** Scrolls the screen's lazy list to [matcher]; rows below the calendar are not composed on short screens. */
+    private fun scrollTo(matcher: SemanticsMatcher) =
+        compose.onAllNodes(hasScrollToIndexAction()).onFirst().performScrollToNode(matcher).let { compose.onNode(matcher) }
+
     private fun waitFor(text: String, substring: Boolean = false) {
         compose.waitUntil(5_000) { compose.onAllNodesWithText(text, substring).fetchSemanticsNodes().isNotEmpty() }
     }
