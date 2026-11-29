@@ -1,7 +1,8 @@
 /*
  * CampsiteDetailsScreen.kt
  *
- * Purpose: S04: shows a campsite, its photos, and its lottery section (US 01.01.05, 01.01.06).
+ * Purpose: S04: shows a campsite, its photos, ratings, reviews, and its lottery section
+ *   (US 01.01.05, 01.01.06, 01.13.01, 01.13.02).
  * Role: View in MVC; renders CampsiteDetailsState.
  * Outstanding issues: The location map (S04b) is a later part.
  */
@@ -20,15 +21,20 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.legion_events.controller.CampsiteDetailsState
 import com.example.legion_events.data.decodePhoto
 import com.example.legion_events.model.Photo
+import com.example.legion_events.model.Rating
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
 import java.util.Locale
 
 /**
@@ -37,6 +43,7 @@ import java.util.Locale
  * @param onBack Returns to the existing search screen.
  * @param onRetry Reloads an unavailable or failed listing.
  * @param onRetryPhotos Reloads photos while keeping campsite information visible.
+ * @param onRetryRatings Reloads ratings and reviews while keeping campsite information visible.
  * @param lotterySection Join controls for the campsite's open lotteries (US 01.01.06), shown below its name.
  * @param onMessageOwner Opens private chat when this is another user's campsite.
  */
@@ -46,6 +53,7 @@ fun CampsiteDetailsScreen(
     onBack: () -> Unit,
     onRetry: () -> Unit,
     onRetryPhotos: () -> Unit,
+    onRetryRatings: () -> Unit = {},
     onMessageOwner: (() -> Unit)? = null,
     lotterySection: @Composable () -> Unit = {},
 ) {
@@ -97,10 +105,8 @@ fun CampsiteDetailsScreen(
                         Text(campsitePrice(site.pricePerNight), style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.primary)
                         Text("Up to ${site.maxGuests} guests")
-                        if (site.ratingCount > 0) {
-                            val label = if (site.ratingCount == 1L) "rating" else "ratings"
-                            Text(String.format(Locale.CANADA, "%.1f / 5 · %d %s", site.ratingAverage, site.ratingCount, label))
-                        } else Text("No ratings yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(campsiteRating(site.ratingAverage, site.ratingCount),
+                            color = if (site.ratingCount > 0) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     item { DetailSection("About this campsite", site.description.ifBlank { "No description provided." }) }
                     if (onMessageOwner != null) item {
@@ -119,6 +125,19 @@ fun CampsiteDetailsScreen(
                         Text("Listed nights may change.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     item {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Reviews", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            when {
+                                state.ratingsError != null -> {
+                                    Text(state.ratingsError)
+                                    TextButton(onClick = onRetryRatings) { Text("Retry reviews") }
+                                }
+                                state.reviews.isEmpty() -> Text("No reviews yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                else -> state.reviews.forEach { ReviewItem(it) }
+                            }
+                        }
+                    }
+                    item {
                         // Entry is intentionally unavailable until the lottery flow is implemented.
                         Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) { Text("Enter lottery") }
                         Text("Lottery entry is coming soon.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -135,6 +154,22 @@ private fun DetailSection(title: String, body: String) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text(body)
+    }
+}
+
+/** One written review with its score and date; authors stay anonymous because profiles are private. */
+@Composable
+private fun ReviewItem(review: Rating) {
+    OutlinedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("★".repeat(review.score) + "☆".repeat(5 - review.score),
+                Modifier.semantics { contentDescription = "${review.score} out of 5 stars" })
+            review.createdAt?.let {
+                Text(SimpleDateFormat("MMM d, yyyy", Locale.CANADA).format(it.toDate()),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(review.review.orEmpty())
+        }
     }
 }
 

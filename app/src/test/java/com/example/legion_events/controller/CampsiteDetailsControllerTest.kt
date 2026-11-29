@@ -14,6 +14,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.legion_events.data.CampsiteDetailsRepository
 import com.example.legion_events.model.Campsite
 import com.example.legion_events.model.Photo
+import com.example.legion_events.model.Rating
+import com.google.firebase.Timestamp
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -108,6 +110,30 @@ class CampsiteDetailsControllerTest {
         assertEquals(0, active)
     }
 
+    @Test fun ratingsSetTheAverageAndListOnlyWrittenReviewsNewestFirst() = runTest(dispatcher) {
+        val older = Rating("pine", "bob", 4, Timestamp(10, 0), review = "Quiet")
+        val newer = Rating("pine", "cara", 5, Timestamp(20, 0), review = "Great views")
+        val scoreOnly = Rating("pine", "dan", 3, Timestamp(30, 0))
+        val controller = controller(FakeDetailsRepository(ratings = { listOf(older, scoreOnly, newer) }))
+        runCurrent()
+        assertEquals(4.0, controller.state.value.campsite!!.ratingAverage, 0.001)
+        assertEquals(3L, controller.state.value.campsite!!.ratingCount)
+        assertEquals(listOf(newer, older), controller.state.value.reviews)
+    }
+
+    @Test fun ratingFailureKeepsTheListingAndRetryRecovers() = runTest(dispatcher) {
+        var fail = true
+        val controller = controller(FakeDetailsRepository(ratings = { if (fail) error("Offline") else listOf(Rating("pine", "bob", 2)) }))
+        runCurrent()
+        assertEquals(site, controller.state.value.campsite)
+        assertEquals("Could not load ratings and reviews. Please retry.", controller.state.value.ratingsError)
+        fail = false
+        controller.retryRatings(); runCurrent()
+        assertNull(controller.state.value.ratingsError)
+        assertEquals(1L, controller.state.value.campsite!!.ratingCount)
+        assertTrue(controller.state.value.reviews.isEmpty())
+    }
+
     /** Creates an entry-scoped controller so tests also exercise cancellation when its owner is cleared. */
     private fun controller(repository: CampsiteDetailsRepository): CampsiteDetailsController =
         ViewModelProvider.create(store, viewModelFactory {
@@ -118,6 +144,7 @@ class CampsiteDetailsControllerTest {
     private inner class FakeDetailsRepository(
         private val load: suspend () -> Campsite? = { site },
         private val photos: suspend () -> List<Photo> = { listOf(photo) },
+        private val ratings: suspend () -> List<Rating> = { emptyList() },
     ) : CampsiteDetailsRepository {
         var listingCalls = 0
         var photoCalls = 0
@@ -135,6 +162,12 @@ class CampsiteDetailsControllerTest {
             photoCalls++
             photoRequest = campsiteId to coverPhotoId
             return photos()
+        }
+
+        /** Returns the selected ratings for the requested campsite. */
+        override suspend fun getCampsiteRatings(campsiteId: String): List<Rating> {
+            assertEquals("pine", campsiteId)
+            return ratings()
         }
     }
 }

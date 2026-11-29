@@ -3,13 +3,19 @@
  *
  * Purpose: Firestore implementation of account setup, campsite search, and campsite details.
  * Role: Data layer in MVC; implements UserRepository, CampsiteRepository, and CampsiteDetailsRepository.
- * Outstanding issues: None.
+ * Outstanding issues: Explore listens to the whole ratings collection; fine for a course-sized database, but a large one
+ *   would need a trusted backend to keep campsite rating aggregates instead.
  */
 package com.example.legion_events.data
 
 import com.example.legion_events.model.UserProfile
 import com.example.legion_events.model.Campsite
 import com.example.legion_events.model.Photo
+import com.example.legion_events.model.MAX_REVIEW_LENGTH
+import com.example.legion_events.model.Rating
+import com.example.legion_events.model.RatingSummary
+import com.example.legion_events.model.summarizeRatings
+import com.example.legion_events.model.withRatings
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
@@ -22,6 +28,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -57,8 +65,34 @@ class FirebaseRepository(
                 )
             }.sortedBy { it.id != coverPhotoId }
 
+    /** Reads this campsite's saved ratings; malformed records are skipped. */
+    override suspend fun getCampsiteRatings(campsiteId: String): List<Rating> =
+        firestore.collection("ratings").whereEqualTo("campsiteId", campsiteId).get().await().documents.mapNotNull(::readRating)
+
+    /**
+     * Watches active campsites with averages computed from saved ratings, since no backend keeps the
+     * stored aggregates current. If ratings can't be read, the stored values are shown instead.
+     */
+    override fun observeCampsites(): Flow<List<Campsite>> =
+        combine(activeCampsites(), ratingSummaries()) { sites, summaries ->
+            if (summaries == null) sites else sites.map { it.withRatings(summaries[it.id]) }
+        }
+
+    /** Live rating summaries by campsite ID; null until loaded or when ratings can't be read. */
+    private fun ratingSummaries(): Flow<Map<String, RatingSummary>?> = callbackFlow {
+        val listener = firestore.collection("ratings").addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                trySend(null)
+                close()
+            } else {
+                trySend(summarizeRatings(snapshot?.documents.orEmpty().mapNotNull(::readRating)))
+            }
+        }
+        awaitClose { listener.remove() }
+    }.onStart { emit(null) }
+
     /** Watches active campsites and removes the listener when the controller stops collecting. */
-    override fun observeCampsites(): Flow<List<Campsite>> = callbackFlow {
+    private fun activeCampsites(): Flow<List<Campsite>> = callbackFlow {
         val listener = firestore.collection("campsites").whereEqualTo("active", true)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
@@ -72,6 +106,15 @@ class FirebaseRepository(
                 }
             }
         awaitClose { listener.remove() }
+    }
+
+    /** Maps a ratings/{campsiteId}_{uid} document, or returns null for an incomplete or invalid one. */
+    private fun readRating(document: DocumentSnapshot): Rating? {
+        val campsiteId = document.getString("campsiteId") ?: return null
+        val userId = document.getString("userId") ?: return null
+        val score = document.getLong("score")?.toInt()?.takeIf { it in 1..5 } ?: return null
+        val review = document.getString("review")?.takeIf { it.isNotBlank() && it.length <= MAX_REVIEW_LENGTH }
+        return Rating(campsiteId, userId, score, document.getTimestamp("createdAt"), document.getTimestamp("updatedAt"), review)
     }
 
     /** Maps the shared campsite schema; optional details have safe defaults for older listings. */
