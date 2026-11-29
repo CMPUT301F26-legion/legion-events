@@ -137,11 +137,6 @@ fun CampsiteDetailsScreen(
                             }
                         }
                     }
-                    item {
-                        // Entry is intentionally unavailable until the lottery flow is implemented.
-                        Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) { Text("Enter lottery") }
-                        Text("Lottery entry is coming soon.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
                 }
             }
         }

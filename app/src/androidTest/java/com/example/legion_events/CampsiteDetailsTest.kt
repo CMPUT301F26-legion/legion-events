@@ -56,9 +56,10 @@ class CampsiteDetailsTest {
         compose.onNodeWithContentDescription("Pine Ridge photo 1").assertIsDisplayed()
         compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Quiet after 10 pm."))
         compose.onNodeWithText("Quiet after 10 pm.").assertIsDisplayed()
-        compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Enter lottery"))
+        compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("Listed nights may change."))
         compose.onNodeWithText("2027-05-14\n2027-05-15").assertIsDisplayed()
-        compose.onNodeWithText("Enter lottery").assertIsNotEnabled()
+        // Joining happens in the lottery section near the top; there is no placeholder button at the bottom.
+        compose.onNodeWithText("Enter lottery").assertDoesNotExist()
 
         restoration.emulateSavedInstanceStateRestore()
         compose.runOnIdle {
