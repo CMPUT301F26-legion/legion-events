@@ -59,6 +59,39 @@ class FirebaseMessageRepositoryTest {
         assertNotEquals(conversationKey("a_b", "c", "owner"), conversationKey("a", "b_c", "owner"))
     }
 
+    /** The owner's side of US 02.12.01: the booking is reread and must be theirs and current. */
+    @Test fun ownersOpenTheSameThreadOnlyForTheirCurrentBookings() = runTest {
+        `when`(user.uid).thenReturn("owner")
+        val bookings = mock(CollectionReference::class.java)
+        val bookingRef = mock(DocumentReference::class.java)
+        `when`(firestore.collection("reservations")).thenReturn(bookings)
+        `when`(bookings.document("r1")).thenReturn(bookingRef)
+        fun stored(status: String, owner: String = "owner") = mock(DocumentSnapshot::class.java).also { document ->
+            `when`(document.exists()).thenReturn(true)
+            `when`(document.getString("campsiteId")).thenReturn("pine"); `when`(document.getString("userId")).thenReturn("alice")
+            `when`(document.getString("ownerId")).thenReturn(owner); `when`(document.getString("status")).thenReturn(status)
+        }
+        val reservation = com.example.legion_events.model.Reservation("r1", "L1", "L1_alice", "pine", "alice", "owner",
+            Timestamp(10, 0), Timestamp(20, 0), 2, 5000, true, "confirmed")
+        val current = stored("confirmed")
+        `when`(bookingRef.get(Source.SERVER)).thenReturn(Tasks.forResult(current))
+        assertEquals(id, repository.startOwnerConversation(reservation))
+        verify(thread).set(mapOf("campsiteId" to "pine", "entrantId" to "alice", "ownerId" to "owner",
+            "lotteryId" to null, "reservationId" to "r1", "lastMessage" to "",
+            "createdAt" to FieldValue.serverTimestamp(), "updatedAt" to FieldValue.serverTimestamp()))
+
+        // The entrant's thread already exists under the same key, so it is reopened.
+        val exists = mock(FirebaseFirestoreException::class.java)
+        `when`(thread.set(anyMap<String, Any?>())).thenReturn(Tasks.forException(exists))
+        assertEquals(id, repository.startOwnerConversation(reservation))
+
+        val invalid = listOf(stored("cancelled"), stored("rejected"), stored("confirmed", owner = "someone"))
+        for (bad in invalid) {
+            `when`(bookingRef.get(Source.SERVER)).thenReturn(Tasks.forResult(bad))
+            fails { repository.startOwnerConversation(reservation) }
+        }
+    }
+
     @Test fun anExistingConversationIsReopenedWithoutResettingItsPreview() = runTest {
         val denied = mock(FirebaseFirestoreException::class.java)
         `when`(thread.set(anyMap<String, Any?>())).thenReturn(Tasks.forException(denied))
@@ -122,87 +155,6 @@ class FirebaseMessageRepositoryTest {
         val owned = conversation()
         `when`(thread.get()).thenAnswer { `when`(auth.currentUser).thenReturn(null); Tasks.forResult(owned) }
         fails { repository.getConversation(id) }
-    }
-
-    @Test fun pastContactsComeFromBothMembershipQueriesAndOnlyForTheSignedInUser() = runTest {
-        val asEntrant = mock(Query::class.java); val asOwner = mock(Query::class.java)
-        `when`(threads.whereEqualTo("entrantId", "alice")).thenReturn(asEntrant)
-        `when`(threads.whereEqualTo("ownerId", "alice")).thenReturn(asOwner)
-        val empty = doc(mapOf("campsiteId" to "pine", "entrantId" to "alice", "ownerId" to "quiet", "lastMessage" to "",
-            "createdAt" to Timestamp(1, 0), "updatedAt" to Timestamp(9, 0)), "empty")
-        val hosted = doc(mapOf("campsiteId" to "lake", "entrantId" to "bob", "ownerId" to "alice", "lastMessage" to "Hi",
-            "createdAt" to Timestamp(1, 0), "updatedAt" to Timestamp(5, 0)), "hosted")
-        val entrantThreads = snapshot(conversation(), empty); val ownerThreads = snapshot(hosted)
-        `when`(asEntrant.get()).thenReturn(Tasks.forResult(entrantThreads))
-        `when`(asOwner.get()).thenReturn(Tasks.forResult(ownerThreads))
-        assertEquals(listOf("bob", "owner"), repository.getPastContacts("alice"))
-        clearInvocations(firestore)
-        assertThrows(SecurityException::class.java) { kotlinx.coroutines.runBlocking { repository.getPastContacts("bob") } }
-        verifyNoInteractions(firestore)
-    }
-
-    @Test fun pastContactsSkipEmptyAndForeignThreadsAndListEachPersonOnce() {
-        fun c(id: String, entrant: String, owner: String, last: String, at: Long) =
-            Conversation(id, "site", entrant, owner, last, Timestamp(1, 0), Timestamp(at, 0))
-        val threads = listOf(c("a", "alice", "owner", "Hi", 2), c("b", "alice", "owner", "Again", 4),
-            c("c", "bob", "alice", "Yo", 3), c("d", "alice", "quiet", "", 9), c("e", "bob", "carol", "Not mine", 10))
-        assertEquals(listOf("owner", "bob"), pastContacts(threads, "alice"))
-        assertEquals(emptyList<String>(), pastContacts(threads, "nobody"))
-    }
-
-    @Test fun peerToPeerStartWritesASortedCampsiteFreeThreadThatBothUsersShare() = runTest {
-        val key = peerConversationKey("alice", "bob")
-        val peer = mock(DocumentReference::class.java)
-        `when`(threads.document(key)).thenReturn(peer)
-        `when`(peer.set(anyMap<String, Any?>())).thenReturn(Tasks.forResult<Void>(null))
-        assertEquals(key, repository.startPeerToPeerConversation("bob"))
-        `when`(user.uid).thenReturn("bob")
-        assertEquals(key, repository.startPeerToPeerConversation("alice"))
-        verify(peer, times(2)).set(mapOf("campsiteId" to null, "entrantId" to "alice", "ownerId" to "bob",
-            "lotteryId" to null, "reservationId" to null, "lastMessage" to "",
-            "createdAt" to FieldValue.serverTimestamp(), "updatedAt" to FieldValue.serverTimestamp()))
-        assertEquals(key, peerConversationKey("bob", "alice"))
-        assertNotEquals(key, conversationKey("pine", "alice", "bob"))
-        verify(site, never()).get()
-    }
-
-    @Test fun anExistingPeerThreadIsReopenedAndInvalidPeersAreRejected() = runTest {
-        val key = peerConversationKey("alice", "bob")
-        val peer = mock(DocumentReference::class.java)
-        val denied = mock(FirebaseFirestoreException::class.java)
-        val existing = doc(mapOf("campsiteId" to null, "entrantId" to "alice", "ownerId" to "bob", "lastMessage" to "Hi"), key)
-        `when`(threads.document(key)).thenReturn(peer)
-        `when`(peer.set(anyMap<String, Any?>())).thenReturn(Tasks.forException(denied))
-        `when`(peer.get(Source.SERVER)).thenReturn(Tasks.forResult(existing))
-        assertEquals(key, repository.startPeerToPeerConversation("bob"))
-        clearInvocations(firestore)
-        fails { repository.startPeerToPeerConversation("alice") }
-        fails { repository.startPeerToPeerConversation("nested/path") }
-        fails { repository.startPeerToPeerConversation(" ") }
-        verifyNoInteractions(firestore)
-    }
-
-    @Test fun peerThreadsMapWithoutACampsiteOnlyWhenTheirUsersAreSorted() {
-        val peer = doc(mapOf("campsiteId" to null, "entrantId" to "alice", "ownerId" to "bob", "lastMessage" to ""), "p").toConversation("bob")
-        assertTrue(peer.isPeerToPeer); assertNull(peer.campsiteId)
-        assertEquals("alice", peer.receiverFor("bob"))
-        assertFalse(conversation().toConversation("alice").isPeerToPeer)
-        assertThrows(Exception::class.java) {
-            doc(mapOf("campsiteId" to null, "entrantId" to "bob", "ownerId" to "alice", "lastMessage" to ""), "p").toConversation("bob")
-        }
-    }
-
-    @Test fun adminOwnerLogSkipsPeerThreads() {
-        fun stored(id: String, campsite: String?) = mock(DocumentSnapshot::class.java).also {
-            `when`(it.id).thenReturn(id); `when`(it.getString("campsiteId")).thenReturn(campsite); `when`(it.getString("ownerId")).thenReturn("bob")
-        }
-        val campsiteThread = stored("c", "pine"); val peerThread = stored("p", null)
-        assertEquals(mapOf("c" to "bob"), conversationOwners(listOf(campsiteThread, peerThread)))
-    }
-
-    /** Wraps document mocks in a query result. */
-    private fun snapshot(vararg documents: DocumentSnapshot) = mock(QuerySnapshot::class.java).also {
-        `when`(it.documents).thenReturn(documents.toList())
     }
 
     /** Builds stored conversation membership with an existing preview. */

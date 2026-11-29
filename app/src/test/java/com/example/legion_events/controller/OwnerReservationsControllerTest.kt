@@ -165,6 +165,51 @@ class OwnerReservationsControllerTest {
         assertEquals("2027-09", restored.state.value.month)
     }
 
+    /** Opened chats, or the failure the next one throws. */
+    private val chats = mutableListOf<String>()
+    private var chatFailure: Exception? = null
+    private var chatGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+    private suspend fun startChat(reservation: Reservation): String {
+        chatGate?.await()
+        chatFailure?.let { throw it }
+        chats += reservation.id
+        return "chat-${reservation.id}"
+    }
+
+    @Test fun messagingABookingOpensItsChatOnce() = runTest(dispatcher) {
+        val stay = entry("stay", at + day, at + 2 * day, Reservation.STATUS_REQUESTED, campsite = "creek")
+        repository.bookings["creek"] = listOf(stay)
+        val controller = loaded()
+        chatGate = kotlinx.coroutines.CompletableDeferred()
+        controller.message(stay)
+        controller.message(stay)
+        assertEquals("stay", controller.state.value.messaging)
+        chatGate?.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("stay"), chats)
+        assertNull(controller.state.value.messaging)
+        assertEquals("chat-stay", controller.state.value.chatId)
+        controller.chatOpened()
+        assertNull(controller.state.value.chatId)
+    }
+
+    @Test fun aChatThatCannotOpenSaysWhy() = runTest(dispatcher) {
+        val stay = entry("stay", at + day, at + 2 * day, campsite = "creek")
+        repository.bookings["creek"] = listOf(stay)
+        val controller = loaded()
+        chatFailure = IllegalStateException("You can message entrants with a requested or confirmed booking.")
+        controller.message(stay)
+        runCurrent()
+        assertEquals("You can message entrants with a requested or confirmed booking.", controller.state.value.result)
+        assertNull(controller.state.value.chatId)
+        assertNull(controller.state.value.messaging)
+        chatFailure = java.io.IOException("offline")
+        controller.message(stay)
+        runCurrent()
+        assertEquals("Could not open the chat. Check your connection and retry.", controller.state.value.result)
+    }
+
     @Test fun viewingABookingOpensAndClosesItsDetails() = runTest(dispatcher) {
         val stay = entry("stay", at + day, at + 2 * day)
         repository.bookings["creek"] = listOf(stay)
@@ -296,7 +341,7 @@ class OwnerReservationsControllerTest {
      */
     private fun controller(campsites: List<Campsite> = listOf(lake, creek), saved: SavedStateHandle = SavedStateHandle()) =
         ViewModelProvider.create(store, viewModelFactory {
-            initializer { OwnerReservationsController({ campsites }, repository, saved) { Timestamp(at, 0) } }
+            initializer { OwnerReservationsController({ campsites }, repository, saved, ::startChat) { Timestamp(at, 0) } }
         })["owner-reservations-${System.nanoTime()}", OwnerReservationsController::class]
 
     /** The booking IDs in list order. */

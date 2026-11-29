@@ -31,7 +31,11 @@ import com.example.legion_events.controller.AppNavigation
 import com.example.legion_events.controller.OnboardingController
 import com.example.legion_events.data.CampsiteRepository
 import com.example.legion_events.data.OwnerCampsiteRepository
+import com.example.legion_events.data.ConversationSummary
+import com.example.legion_events.data.MessageRepository
 import com.example.legion_events.data.OwnerReservationRepository
+import com.example.legion_events.model.ChatMessage
+import com.example.legion_events.model.Conversation
 import com.example.legion_events.data.UserRepository
 import com.example.legion_events.model.Campsite
 import com.example.legion_events.model.Lottery
@@ -58,6 +62,7 @@ class OwnerReservationsNavigationTest {
     private val lake = Campsite("lake", "owner", "Two Jack Lakeside", "Banff", 6, 3800)
     private val creek = Campsite("creek", "owner", "Whistlers Campground", "Jasper", 4, 2500)
     private val bookings = FakeBookings()
+    private val chats = FakeChats()
 
     private val owners = object : OwnerCampsiteRepository {
         override suspend fun getMyCampsites() = listOf(lake, creek)
@@ -101,6 +106,29 @@ class OwnerReservationsNavigationTest {
         compose.onNodeWithText("0 nights booked").assertIsDisplayed()
         compose.onNodeWithText("Accept").assertDoesNotExist()
         scrollTo(hasText("Reject request")).assertIsDisplayed()
+    }
+
+    /** US 02.12.01: the owner opens a private chat with an entrant reserving their campsite. */
+    @Test
+    fun messagingABookedEntrantOpensTheirPrivateChat() {
+        bookings.stored = mutableListOf(
+            entry("ava", today + day, today + 2 * day, Reservation.STATUS_REQUESTED),
+            entry("old", today - 3 * day, today - day),
+        )
+        openReservations()
+        scrollTo(hasText("Reservation ava", substring = true)).assertIsDisplayed()
+        scrollTo(hasText("Message")).performClick()
+        compose.waitUntil(5_000) { navigation.currentDestination?.route == "message/{conversationId}" }
+        compose.runOnIdle {
+            assertEquals(listOf("ava"), chats.started)
+            assertEquals("chat-ava", navigation.currentBackStackEntry?.arguments?.getString("conversationId"))
+        }
+        // Back returns to S17; a finished stay in Past has no Message action.
+        compose.runOnIdle { navigation.popBackStack() }
+        waitFor("Booked")
+        scrollTo(hasText("Past")).performClick()
+        waitFor("Reservation old", substring = true)
+        compose.onNodeWithText("Message").assertDoesNotExist()
     }
 
     @Test
@@ -182,7 +210,7 @@ class OwnerReservationsNavigationTest {
             navigation = rememberNavController()
             LegioneventsTheme {
                 AppNavigation(controller, navigation, campsites = campsites, owners = owners,
-                    ownerReservations = bookings)
+                    ownerReservations = bookings, messages = chats)
             }
         }
         waitFor("Explore campsites")
@@ -248,5 +276,21 @@ class OwnerReservationsNavigationTest {
             }.toMutableList()
         }
 
+    }
+
+    /** Records owner-started chats; each opens an empty thread with the booking's entrant. */
+    private class FakeChats : MessageRepository {
+        val started = mutableListOf<String>()
+        override fun observeConversations() = flowOf(emptyList<ConversationSummary>())
+        override suspend fun startConversation(campsiteId: String): String = error("Entrants start these.")
+        override suspend fun startOwnerConversation(reservation: Reservation): String {
+            started += reservation.id
+            return "chat-${reservation.id}"
+        }
+        override suspend fun getConversation(conversationId: String) = ConversationSummary(
+            Conversation(conversationId, "lake", "user-ava", "owner", "", null, null, reservationId = "ava"),
+            "Two Jack Lakeside", "owner")
+        override fun observeMessages(conversationId: String) = flowOf(emptyList<ChatMessage>())
+        override suspend fun send(conversationId: String, messageId: String, text: String) = Unit
     }
 }

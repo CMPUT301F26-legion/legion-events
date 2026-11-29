@@ -107,79 +107,6 @@ class ChatControllerTest {
         assertEquals(0, repository.listListeners)
     }
 
-    @Test fun relatedUsersAreListedInOrderAndMessagedOnesLinkToTheirThread() = runTest(dispatcher) {
-        repository.preview = "Hello"
-        val controller = MessagesController(repository) { listOf("owner", "bob") }
-        controller.resume(); runCurrent()
-        assertEquals(listOf(RelatedUserRow("owner", "Owner", listOf("Pine Ridge"), "thread"), RelatedUserRow("bob", "Entrant", emptyList(), null)),
-            controller.state.value.relatedUsers)
-        controller.pause()
-    }
-
-    @Test fun startingAPeerChatPostsTheOpeningMessageOnceThenOpensTheThread() = runTest(dispatcher) {
-        val controller = MessagesController(repository) { listOf("bob") }
-        val opened = mutableListOf<String>()
-        controller.startPeerChat("bob") { opened += it }; runCurrent()
-        assertEquals(listOf("bob"), repository.peerStarts)
-        assertEquals(listOf(peerStartMessageId("thread", "alice") to PEER_START_MESSAGE), repository.sent)
-        assertEquals(listOf("thread"), opened)
-        assertNull(controller.state.value.startingUserId)
-        controller.startPeerChat("bob") { opened += it }; runCurrent()
-        assertEquals(1, repository.sends)
-        assertEquals(listOf("thread", "thread"), opened)
-    }
-
-    @Test fun aFailedOpeningMessageIsRetriedWithTheSameIdAndAFailedStartShowsAnError() = runTest(dispatcher) {
-        val controller = MessagesController(repository)
-        val opened = mutableListOf<String>()
-        repository.failSend = true
-        controller.startPeerChat("bob") { opened += it }; runCurrent()
-        assertEquals("Could not start a conversation. Try again.", controller.state.value.startError)
-        repository.failSend = false
-        controller.startPeerChat("bob") { opened += it }; runCurrent()
-        assertEquals(1, repository.ids.distinct().size)
-        assertEquals(listOf("thread"), opened)
-        assertNull(controller.state.value.startError)
-        repository.failPeerStart = true
-        controller.startPeerChat("carol") { opened += it }; runCurrent()
-        assertNotNull(controller.state.value.startError)
-        assertEquals(listOf("thread"), opened)
-    }
-
-    @Test fun peerThreadsListTheirUserAsAContact() = runTest(dispatcher) {
-        repository.preview = "Hello"; repository.campsite = null
-        val controller = MessagesController(repository) { listOf("owner") }
-        controller.resume(); runCurrent()
-        assertEquals("Contact", controller.state.value.relatedUsers.single().role)
-        controller.pause()
-    }
-
-    @Test fun relatedUserFailureKeepsConversationsAndRetryRecovers() = runTest(dispatcher) {
-        var fail = true
-        val controller = MessagesController(repository) { if (fail) error("Denied") else listOf("owner") }
-        controller.resume(); runCurrent()
-        assertEquals("Could not load people. Retry.", controller.state.value.relatedError)
-        assertEquals(1, controller.state.value.conversations.size)
-        fail = false; controller.resume(); runCurrent()
-        assertNull(controller.state.value.relatedError)
-        assertEquals(listOf("owner"), controller.state.value.relatedUserIds)
-        controller.pause()
-    }
-
-    @Test fun slowRelatedUsersDoNotHideConversationsThatArrivedFirst() = runTest(dispatcher) {
-        val firstSnapshot = CompletableDeferred<Unit>(); repository.listGate = firstSnapshot
-        val people = CompletableDeferred<List<String>>()
-        val controller = MessagesController(repository) { people.await() }
-        controller.resume(); runCurrent()
-        firstSnapshot.complete(Unit); runCurrent()
-        assertFalse(controller.state.value.loading)
-        people.complete(listOf("owner")); runCurrent()
-        assertFalse(controller.state.value.loading)
-        assertEquals("thread", controller.state.value.conversations.single().conversation.id)
-        assertEquals(listOf("owner"), controller.state.value.relatedUserIds)
-        controller.pause()
-    }
-
     /** Creates the controller in a real navigation-like ViewModelStore with a restorable draft. */
     private fun controller(saved: SavedStateHandle = SavedStateHandle()): ChatController = ViewModelProvider.create(store, viewModelFactory {
         initializer { ChatController(repository, saved, campsiteId = "pine") }
@@ -187,33 +114,21 @@ class ChatControllerTest {
 
     /** Counts subscriptions and explicit sends, with a simulated uncertain commit result. */
     private class FakeMessages : MessageRepository {
-        var preview = ""; var campsite: String? = "pine"
-        val summary get() = ConversationSummary(Conversation("thread", campsite, "alice", "owner", preview, null, null),
-            campsite?.let { "Pine Ridge" }, "alice")
+        val summary = ConversationSummary(Conversation("thread", "pine", "alice", "owner", "", null, null), "Pine Ridge", "alice")
         val messages = MutableStateFlow(emptyList<ChatMessage>())
         var starts = 0; var sends = 0; var listeners = 0; var listListeners = 0
         var available = true; var failSend = false
-        var listGate: CompletableDeferred<Unit>? = null
         val ids = mutableListOf<String>()
         override suspend fun startConversation(campsiteId: String): String { starts++; return "thread" }
-        val peerStarts = mutableListOf<String>(); val sent = mutableListOf<Pair<String, String>>()
-        var failPeerStart = false
-        override suspend fun startPeerToPeerConversation(otherUserId: String): String {
-            peerStarts += otherUserId
-            if (failPeerStart) error("Denied")
-            return "thread"
-        }
         override suspend fun getConversation(conversationId: String) = summary.takeIf { available }
-        override suspend fun getPastContacts(userId: String) = emptyList<String>()
         override fun observeMessages(conversationId: String) = messages.onStart { listeners++ }.onCompletion { listeners-- }
         override fun observeConversations() = flow {
             listListeners++
-            try { listGate?.await(); emit(listOf(summary)); awaitCancellation() } finally { listListeners-- }
+            try { emit(listOf(summary)); awaitCancellation() } finally { listListeners-- }
         }
         override suspend fun send(conversationId: String, messageId: String, text: String) {
-            sends++; ids += messageId; sent += messageId to text
+            sends++; ids += messageId
             if (failSend) error("Response lost")
-            preview = text
         }
     }
 }

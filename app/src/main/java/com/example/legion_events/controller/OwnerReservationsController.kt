@@ -57,7 +57,9 @@ data class RejectionDraft(
  * @property selectedTab Which booking list is shown.
  * @property viewing The booking whose details dialog is open, or null.
  * @property rejecting The rejection dialog's state, or null when it is closed.
- * @property result Confirmation after rejecting, or null.
+ * @property result Confirmation after rejecting, or why a chat could not open, or null.
+ * @property messaging The booking whose chat is opening, or null.
+ * @property chatId A chat to open once, then cleared by [OwnerReservationsController.chatOpened].
  */
 data class OwnerReservationsState(
     val loading: Boolean = true,
@@ -74,6 +76,8 @@ data class OwnerReservationsState(
     val viewing: Reservation? = null,
     val rejecting: RejectionDraft? = null,
     val result: String? = null,
+    val messaging: String? = null,
+    val chatId: String? = null,
 ) {
     /**
      * The bookings in the selected tab.
@@ -91,12 +95,14 @@ data class OwnerReservationsState(
  * @property loadCampsites Reads the owner's campsites.
  * @property repository Reads and rejects bookings at those campsites.
  * @property savedState Keeps the campsite, tab, and month when the screen or process is recreated.
+ * @property startChat Opens the private thread with a booking's entrant and returns its ID (US 02.12.01).
  * @property now Clock that splits active from past bookings; tests supply a fixed clock.
  */
 class OwnerReservationsController(
     private val loadCampsites: suspend () -> List<Campsite>,
     private val repository: OwnerReservationRepository,
     private val savedState: SavedStateHandle = SavedStateHandle(),
+    private val startChat: suspend (Reservation) -> String = { throw IllegalStateException(MESSAGE_FAILED) },
     private val now: () -> Timestamp = { Timestamp.now() },
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(OwnerReservationsState(
@@ -224,6 +230,38 @@ class OwnerReservationsController(
     }
 
     /**
+     * Opens the private thread with a booking's entrant (US 02.12.01); one at a time.
+     * @param reservation A requested or confirmed booking in the Active list.
+     */
+    fun message(reservation: Reservation) {
+        if (state.value.messaging != null) return
+        mutableState.value = state.value.copy(messaging = reservation.id, result = null)
+        viewModelScope.launch {
+            val failure = try {
+                val id = startChat(reservation)
+                mutableState.value = state.value.copy(messaging = null, chatId = id)
+                return@launch
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: IllegalStateException) {
+                error.message
+            } catch (error: IllegalArgumentException) {
+                error.message
+            } catch (error: SecurityException) {
+                error.message
+            } catch (_: Exception) {
+                null
+            }
+            mutableState.value = state.value.copy(messaging = null, result = failure ?: MESSAGE_FAILED)
+        }
+    }
+
+    /** Clears [OwnerReservationsState.chatId] after the view navigates to it. */
+    fun chatOpened() {
+        mutableState.value = state.value.copy(chatId = null)
+    }
+
+    /**
      * Shows why a rejection failed in its dialog.
      * @param draft The rejection that failed.
      * @param error The repository's error; its message is written for the owner.
@@ -302,5 +340,7 @@ class OwnerReservationsController(
         const val LOAD_FAILED = "Could not load your reservations. Check your connection and retry."
         /** Shown when a rejection fails for an unexpected reason. */
         const val REJECT_FAILED = "Could not update the reservation. Check your connection and retry."
+        /** Shown when a chat cannot open for a reason the repository did not explain. */
+        const val MESSAGE_FAILED = "Could not open the chat. Check your connection and retry."
     }
 }

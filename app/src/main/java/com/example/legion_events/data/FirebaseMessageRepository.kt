@@ -7,6 +7,7 @@
  */
 package com.example.legion_events.data
 
+import com.example.legion_events.model.Reservation
 import com.example.legion_events.model.*
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -30,9 +31,8 @@ class FirebaseMessageRepository(private val auth: FirebaseAuth, private val fire
             (entrant + owner).distinctBy { it.id }.sortedWith(compareByDescending<Conversation> { it.updatedAt }.thenBy { it.id })
         }.map { conversations ->
             val summaries = conversations.map { conversation ->
-                val site = conversation.campsiteId
-                if (site != null && !names.containsKey(site)) names[site] = campsiteName(site)
-                ConversationSummary(conversation, site?.let { names[it] }, uid)
+                if (!names.containsKey(conversation.campsiteId)) names[conversation.campsiteId] = campsiteName(conversation.campsiteId)
+                ConversationSummary(conversation, names[conversation.campsiteId], uid)
             }
             checkIdentity(uid)
             summaries
@@ -62,34 +62,51 @@ class FirebaseMessageRepository(private val auth: FirebaseAuth, private val fire
         val owner = checkNotNull(site.get("ownerId") as? String)
         validId(owner)
         check(owner != uid) { "You own this campsite." }
-        return createOrReopen(conversationKey(campsiteId, uid, owner), uid, campsiteId, uid, owner)
-    }
-
-    /** Uses a pair-only key with the UIDs sorted, so neither user can open a second thread with the other. */
-    override suspend fun startPeerToPeerConversation(otherUserId: String): String {
-        validId(otherUserId)
-        val uid = userId()
-        require(otherUserId != uid) { "You cannot message yourself." }
-        val (low, high) = listOf(uid, otherUserId).sorted()
-        return createOrReopen(peerConversationKey(uid, otherUserId), uid, null, low, high)
-    }
-
-    /**
-     * Creates an empty thread, or verifies the existing one when the create is rejected.
-     * Existing threads are create-only here: rules reject resetting their creation time or preview.
-     */
-    private suspend fun createOrReopen(id: String, uid: String, campsiteId: String?, entrantId: String, ownerId: String): String {
+        val id = conversationKey(campsiteId, uid, owner)
         val reference = firestore.collection("conversations").document(id)
         try {
-            reference.set(mapOf("campsiteId" to campsiteId, "entrantId" to entrantId, "ownerId" to ownerId,
+            reference.set(mapOf("campsiteId" to campsiteId, "entrantId" to uid, "ownerId" to owner,
                 "lotteryId" to null, "reservationId" to null, "lastMessage" to "",
                 "createdAt" to FieldValue.serverTimestamp(), "updatedAt" to FieldValue.serverTimestamp())).await()
         } catch (error: FirebaseFirestoreException) {
+            // Existing threads are create-only here: rules reject resetting their creation time or preview.
             val existing = reference.get(Source.SERVER).await()
             checkIdentity(uid)
             if (!existing.exists()) throw error
             val conversation = existing.toConversation(uid)
-            check(conversation.campsiteId == campsiteId && conversation.entrantId == entrantId && conversation.ownerId == ownerId)
+            check(conversation.campsiteId == campsiteId && conversation.entrantId == uid && conversation.ownerId == owner)
+        }
+        checkIdentity(uid)
+        return id
+    }
+
+    /** Rereads the booking so a stale S17 list cannot open a thread for a cancelled or rejected stay. */
+    override suspend fun startOwnerConversation(reservation: Reservation): String {
+        validId(reservation.id)
+        val uid = userId()
+        val booking = firestore.collection("reservations").document(reservation.id).get(Source.SERVER).await()
+        checkIdentity(uid)
+        check(booking.exists()) { "This booking is unavailable." }
+        val campsiteId = checkNotNull(booking.getString("campsiteId")).also(::validId)
+        val entrant = checkNotNull(booking.getString("userId")).also(::validId)
+        check(booking.getString("ownerId") == uid) { "This booking is not at your campsite." }
+        check(entrant != uid) { "You cannot message yourself." }
+        check(booking.getString("status") in listOf(Reservation.STATUS_REQUESTED, Reservation.STATUS_CONFIRMED)) {
+            "You can message entrants with a requested or confirmed booking."
+        }
+        val id = conversationKey(campsiteId, entrant, uid)
+        val reference = firestore.collection("conversations").document(id)
+        try {
+            reference.set(mapOf("campsiteId" to campsiteId, "entrantId" to entrant, "ownerId" to uid,
+                "lotteryId" to null, "reservationId" to reservation.id, "lastMessage" to "",
+                "createdAt" to FieldValue.serverTimestamp(), "updatedAt" to FieldValue.serverTimestamp())).await()
+        } catch (error: FirebaseFirestoreException) {
+            // The same key as the entrant's thread, so an existing one is reopened instead of duplicated.
+            val existing = reference.get(Source.SERVER).await()
+            checkIdentity(uid)
+            if (!existing.exists()) throw error
+            val conversation = existing.toConversation(uid)
+            check(conversation.campsiteId == campsiteId && conversation.entrantId == entrant && conversation.ownerId == uid)
         }
         checkIdentity(uid)
         return id
@@ -104,7 +121,7 @@ class FirebaseMessageRepository(private val auth: FirebaseAuth, private val fire
             checkIdentity(uid)
             if (!document.exists()) return null
             val conversation = document.toConversation(uid)
-            val name = conversation.campsiteId?.let { campsiteName(it) }
+            val name = campsiteName(conversation.campsiteId)
             checkIdentity(uid)
             return ConversationSummary(conversation, name, uid)
         } catch (error: FirebaseFirestoreException) {
@@ -130,18 +147,6 @@ class FirebaseMessageRepository(private val auth: FirebaseAuth, private val fire
                 } catch (failure: Exception) { close(failure) }
             }
         awaitClose { listener.remove() }
-    }
-
-    /** Uses the same two UID-scoped membership queries as [observeConversations], read once. */
-    override suspend fun getPastContacts(userId: String): List<String> {
-        validId(userId)
-        val uid = userId()
-        if (userId != uid) throw SecurityException("Contacts are only available for the signed-in user.")
-        val conversations = listOf("entrantId", "ownerId").flatMap { field ->
-            firestore.collection("conversations").whereEqualTo(field, uid).get().await().documents.map { it.toConversation(uid) }
-        }.distinctBy { it.id }
-        checkIdentity(uid)
-        return pastContacts(conversations, uid)
     }
 
     /** Creates an immutable message and preview atomically; a retry verifies the existing message instead of duplicating it. */
@@ -194,16 +199,6 @@ internal fun conversationKey(campsiteId: String, entrantId: String, ownerId: Str
     MessageDigest.getInstance("SHA-256").digest("$campsiteId/$entrantId/$ownerId".toByteArray(Charsets.UTF_8))
         .joinToString("") { "%02x".format(it) }
 
-/**
- * Creates the key for a peer-to-peer thread. Sorting makes it the same whoever starts the thread, and the
- * empty campsite segment cannot match [conversationKey], whose campsite ID is never blank.
- */
-internal fun peerConversationKey(userA: String, userB: String): String {
-    val (low, high) = listOf(userA, userB).sorted()
-    return MessageDigest.getInstance("SHA-256").digest("/$low/$high".toByteArray(Charsets.UTF_8))
-        .joinToString("") { "%02x".format(it) }
-}
-
 /** Rejects paths and blank IDs before database access. */
 private fun validId(id: String) { require(id.isNotBlank() && '/' !in id) { "A single document ID is required." } }
 
@@ -212,10 +207,7 @@ internal fun DocumentSnapshot.toConversation(uid: String): Conversation {
     val entrant = chatString("entrantId")
     val owner = chatString("ownerId")
     check(entrant != owner && uid in listOf(entrant, owner)) { "This conversation is private." }
-    val campsite = get("campsiteId")?.let { checkNotNull(it as? String).also(::validId) }
-    // Peer-to-peer threads store their users sorted; anything else is not a document the app created.
-    check(campsite != null || entrant < owner) { "Invalid peer-to-peer conversation." }
-    return Conversation(id, campsite, entrant, owner, get("lastMessage") as? String ?: "",
+    return Conversation(id, chatString("campsiteId"), entrant, owner, get("lastMessage") as? String ?: "",
         chatTime("createdAt"), chatTime("updatedAt"), get("lotteryId") as? String, get("reservationId") as? String)
 }
 
