@@ -71,7 +71,8 @@ class MessagesController(private val repository: MessageRepository,
             catch (_: Exception) { mutableState.value = state.value.copy(conversations = emptyList(), loading = false, error = "Could not load messages. Retry.") }
         }
         related = viewModelScope.launch {
-            try { mutableState.value = state.value.copy(relatedUserIds = relatedUsers(), relatedError = null) }
+            // Read the state only after the slow lookup, so conversations that arrived meanwhile are kept.
+            try { val ids = relatedUsers(); mutableState.value = state.value.copy(relatedUserIds = ids, relatedError = null) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { mutableState.value = state.value.copy(relatedError = "Could not load people. Retry.") }
         }
