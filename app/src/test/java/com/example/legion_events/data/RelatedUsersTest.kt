@@ -66,7 +66,6 @@ class RelatedUsersTest {
 
     private class Bookings(val byCampsite: Map<String, List<Reservation>>) : OwnerReservationRepository {
         override suspend fun getCampsiteReservations(campsiteId: String) = byCampsite[campsiteId].orEmpty()
-        override suspend fun acceptReservation(reservationId: String) = error("Unused")
         override suspend fun rejectReservation(reservationId: String, reason: String?) = error("Unused")
     }
 }
