@@ -712,7 +712,8 @@ fun AppNavigation(
                     val pickPhoto = rememberProfileImagePicker(image, photo)
                     LaunchedEffect(settings.deleted) {
                         if (settings.deleted) {
-                            // Clear every screen, then open a new device identity.
+                            // Clear every screen, then open a new device identity that starts at the welcome screen.
+                            welcome?.reset()
                             navController.navigate(ONBOARDING_ROUTE) { popUpTo(navController.graph.id) { inclusive = true } }
                             controller.restart()
                         }

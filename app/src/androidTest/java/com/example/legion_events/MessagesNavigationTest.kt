@@ -157,7 +157,6 @@ class MessagesNavigationTest {
             Reservation("r$i", "lottery", "offer", site.id, entrant, site.ownerId, Timestamp.now(), Timestamp.now(), 1, 5000, true,
                 Reservation.STATUS_CONFIRMED, createdAt = Timestamp(i.toLong(), 0))
         }
-        override suspend fun acceptReservation(reservationId: String): Unit = error("Unexpected accept")
         override suspend fun rejectReservation(reservationId: String, reason: String?): Unit = error("Unexpected reject")
     }
 

@@ -35,7 +35,8 @@ fun ReservationConfirmationScreen(state: ReservationDetailsState, onBack: () -> 
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BackArrow(onBack)
-                Text("Reservation confirmation", style = MaterialTheme.typography.headlineSmall,
+                Text(if (state.entry?.reservation?.cancellationCompleted() == true) "Cancellation confirmation" else "Reservation confirmation",
+                    style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold)
             }
             val entry = state.entry

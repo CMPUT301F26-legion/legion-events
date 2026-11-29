@@ -88,10 +88,10 @@ private fun LotteryJoinCard(
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Registration: ${periodText(lottery.registrationStartAt, lottery.registrationEndAt)}")
-            Text("Stay: ${periodText(lottery.bookingStartAt, lottery.bookingEndAt)}",
+            Text("Booking: ${periodText(lottery.bookingStartAt, lottery.bookingEndAt)}",
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             val spaces = (lottery.waitlistLimit - lottery.entrantCount).coerceAtLeast(0)
-            Text("${lottery.winnerCount} winners · $spaces of ${lottery.waitlistLimit} waitlist spaces left",
+            Text("${lottery.winnerCount} ${if (lottery.winnerCount == 1) "winner" else "winners"} · $spaces of ${lottery.waitlistLimit} waitlist spaces left",
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (entry.status == WaitlistEntrant.STATUS_JOINED) {
                 Text(if (justJoined) "You joined the waiting list. Good luck in the draw!" else "You are on the waiting list.",

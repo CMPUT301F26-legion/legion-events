@@ -25,4 +25,9 @@ class WelcomePreferences(private val preferences: SharedPreferences) {
     fun markWelcomeSeen() {
         preferences.edit().putBoolean(WELCOME_SEEN, true).apply()
     }
+
+    /** Shows the welcome screen again, e.g. after the profile is deleted and a new identity starts. */
+    fun reset() {
+        preferences.edit().remove(WELCOME_SEEN).apply()
+    }
 }
