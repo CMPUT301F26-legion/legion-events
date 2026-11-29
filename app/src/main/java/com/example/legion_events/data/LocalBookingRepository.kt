@@ -40,12 +40,17 @@ class FirebaseLocalBookingRepository(
 ) : LocalBookingRepository {
     override suspend fun process(ownerId: String): LocalBookingResult {
         checkAccount(ownerId)
-        // Every reservation and decline belongs to an owned lottery, and lotteries are never deleted,
-        // so accounts that own none skip the other reads.
+        // Every reservation and decline belongs to a lottery the account hosts or co-owns (US 02.04.08),
+        // and lotteries are never deleted, so accounts with neither skip the other reads.
         val lotteries = firestore.collection("lotteries").whereEqualTo("ownerId", ownerId)
             .get(Source.SERVER).await().documents
         checkAccount(ownerId)
-        if (lotteries.isEmpty()) return LocalBookingResult(0)
+        if (lotteries.isEmpty()) {
+            val shared = firestore.collection("lotteries").whereArrayContains("ownerIds", ownerId)
+                .limit(1).get(Source.SERVER).await().documents
+            checkAccount(ownerId)
+            if (shared.isEmpty()) return LocalBookingResult(0)
+        }
         val requests = firestore.collection("reservations").whereEqualTo("ownerId", ownerId)
             .get(Source.SERVER).await().documents
         checkAccount(ownerId)
@@ -64,6 +69,7 @@ class FirebaseLocalBookingRepository(
             .sortedWith(compareBy<DocumentSnapshot> { it.get("createdAt") as? Timestamp }.thenBy { it.id })
             .forEach { attempt("reservation ${it.id}") { confirm(it.id, ownerId) } }
         attempt("owned lottery declines") {
+          // Only the host replaces declined winners; `lotteries` holds hosted lotteries only.
           lotteries.filter { it.get("winnersDrawn") == true }.forEach { lottery ->
             attempt("declines for lottery ${lottery.id}") {
                 val offers = firestore.collection("offers").whereEqualTo("lotteryId", lottery.id)
@@ -124,7 +130,7 @@ class FirebaseLocalBookingRepository(
             val capacity = site.get("maxGuests") as? Long ?: 0L
             val price = site.get("pricePerNight") as? Long
             val listed = site.get("availableNights") as? List<*>
-            val eligible = activeEntrant && lottery.exists() && site.exists() && lottery.get("ownerId") == ownerId &&
+            val eligible = activeEntrant && lottery.exists() && site.exists() && ownerId in lottery.owners() &&
                 site.get("ownerId") == ownerId && site.get("active") == true && lottery.get("winnersDrawn") == true &&
                 siteId in offer.campsites() && siteId in lottery.campsites() &&
                 offer.time("expiresAt") == lottery.time("bookingEndAt") &&
@@ -290,6 +296,8 @@ class FirebaseLocalBookingRepository(
         checkNotNull(get(field) as? String) { "Missing $field." }.also(::requireBookingId)
     private fun DocumentSnapshot.time(field: String): Timestamp =
         checkNotNull(get(field) as? Timestamp) { "Invalid $field." }
+    /** The host plus accepted co-owners; legacy lotteries have only their host (US 02.04.08). */
+    private fun DocumentSnapshot.owners(): List<*> = get("ownerIds") as? List<*> ?: listOf(get("ownerId"))
     private fun DocumentSnapshot.campsites(): List<String> {
         val ids = checkNotNull(get("campsiteIds") as? List<*>) { "Missing campsite IDs." }
         check(ids.size in 1..8 && ids.distinct().size == ids.size)

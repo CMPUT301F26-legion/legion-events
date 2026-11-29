@@ -52,7 +52,9 @@ class ReservationConfirmationWorker(private val firestore: Firestore) {
         val lockRefs = nights.map { firestore.collection("bookedNights").document("${campsiteId}_$it") }
         val locks = transaction.getAll(*lockRefs.toTypedArray()).get()
         val eligible = lottery.exists() && campsite.exists() && profile.exists() && profile.get("disabled") == false &&
-            lottery.get("winnersDrawn") == true && lottery.get("ownerId") == ownerId &&
+            // A shared lottery (US 02.04.08) lists its host and co-owners; legacy lotteries have only the host.
+            lottery.get("winnersDrawn") == true &&
+            ownerId in (lottery.get("ownerIds") as? List<*> ?: listOf(lottery.get("ownerId"))) &&
             campsite.get("active") == true && campsite.get("ownerId") == ownerId &&
             campsiteId in offer.bookingCampsites() && campsiteId in lottery.bookingCampsites() &&
             offer.bookingTime("expiresAt") == lottery.bookingTime("bookingEndAt") &&

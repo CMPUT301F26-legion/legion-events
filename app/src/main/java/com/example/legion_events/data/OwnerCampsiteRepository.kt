@@ -27,10 +27,17 @@ interface OwnerCampsiteRepository {
     suspend fun getMyCampsite(campsiteId: String): Campsite?
 
     /**
-     * Reads the signed-in user's lotteries, used to show each campsite's lottery state.
+     * Reads the lotteries the signed-in user hosts or co-owns (US 02.04.08), used to show each
+     * campsite's lottery state.
      * @return The user's lotteries; unreadable documents are left out.
      */
     suspend fun getMyLotteries(): List<Lottery>
+
+    /**
+     * Reads other owners' active campsites that a host can invite to a shared lottery (US 02.04.08).
+     * @return Active campsites the signed-in user does not own, sorted by name.
+     */
+    suspend fun getInvitableCampsites(): List<Campsite> = emptyList()
 
     /**
      * Reads photos by document ID.

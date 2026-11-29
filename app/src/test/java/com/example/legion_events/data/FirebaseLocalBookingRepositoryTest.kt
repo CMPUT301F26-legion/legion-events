@@ -87,6 +87,19 @@ class FirebaseLocalBookingRepositoryTest {
         assertTrue(writes.isEmpty())
     }
 
+    @Test fun coOwnerProcessesBookingsForTheirCampsiteInAnotherHostsLottery() = runTest {
+        documents.getValue("lotteries/draw").apply { put("ownerId", "host"); put("ownerIds", listOf("host", "owner")) }
+        val result = repository.process("owner")
+        assertEquals(LocalBookingResult(1), result)
+        assertEquals("confirmed", writes.getValue("reservations/request")["status"])
+    }
+
+    @Test fun ownerMissingFromASharedLotteryCannotConfirmItsBooking() = runTest {
+        documents.getValue("lotteries/draw").apply { put("ownerId", "host"); put("ownerIds", listOf("host")) }
+        assertTrue(repository.confirm("request", "owner"))
+        assertEquals("rejected", writes.getValue("reservations/request")["status"])
+    }
+
     @Test fun occupiedNightRejectsOnlyThisAttemptAndPreservesUnexpiredOffer() = runTest {
         documents["bookedNights/camp_${nights[0]}"] = mutableMapOf("reservationId" to "other", "campsiteId" to "camp")
         assertTrue(repository.confirm("request", "owner"))
@@ -192,13 +205,19 @@ class FirebaseLocalBookingRepositoryTest {
         `when`(col.whereEqualTo(anyString(), any())).thenAnswer { call ->
             val field = call.getArgument<String>(0)
             val value = call.getArgument<Any>(1)
-            mock(Query::class.java).also { query ->
-                `when`(query.limit(anyLong())).thenReturn(query)
-                `when`(query.get(Source.SERVER)).thenAnswer {
-                    val rows = documents.filter { (key, data) -> key.substringBeforeLast('/') == path && data[field] == value }.keys.map(::snapshot)
-                    Tasks.forResult(mock(QuerySnapshot::class.java).also { `when`(it.documents).thenReturn(rows) })
-                }
-            }
+            query(path) { data -> data[field] == value }
+        }
+        `when`(col.whereArrayContains(anyString(), any())).thenAnswer { call ->
+            val field = call.getArgument<String>(0)
+            val value = call.getArgument<Any>(1)
+            query(path) { data -> (data[field] as? List<*>)?.contains(value) == true }
+        }
+    }
+    private fun query(path: String, matches: (Map<String, Any?>) -> Boolean): Query = mock(Query::class.java).also { query ->
+        `when`(query.limit(anyLong())).thenReturn(query)
+        `when`(query.get(Source.SERVER)).thenAnswer {
+            val rows = documents.filter { (key, data) -> key.substringBeforeLast('/') == path && matches(data) }.keys.map(::snapshot)
+            Tasks.forResult(mock(QuerySnapshot::class.java).also { `when`(it.documents).thenReturn(rows) })
         }
     }
 }

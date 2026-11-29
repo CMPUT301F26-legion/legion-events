@@ -77,6 +77,18 @@ class ReservationConfirmationWorkerTest : BookingWorkerFixture() {
         assertTrue(Timestamp.now() > expired)
         assertTrue(ReservationConfirmationWorker(firestore).processRequest("booking"))
     }
+    @Test fun sharedLotteryConfirmsACoOwnersCampsiteOnlyWhenTheyAreListedInOwnerIds() {
+        seedRequest(fields = mapOf("ownerId" to "co"))
+        update("campsites/pine", mapOf("ownerId" to "co"))
+        assertFalse(ReservationConfirmationWorker(firestore).processRequest("booking"))
+        assertEquals("rejected", data("reservations/booking")["status"])
+        seedRequest(fields = mapOf("ownerId" to "co"))
+        update("campsites/pine", mapOf("ownerId" to "co"))
+        update("lotteries/draw", mapOf("ownerIds" to listOf("owner", "co")))
+        assertTrue(ReservationConfirmationWorker(firestore).processRequest("booking"))
+        assertEquals("confirmed", data("reservations/booking")["status"])
+        assertEquals(2, locks().size)
+    }
     @Test fun invalidEligibilityPoliciesPricesCapacityAndListedDatesNeverConfirm() {
         val invalid = listOf(
             "request" to mapOf("rulesAccepted" to false), "request" to mapOf("guestCount" to 5),
