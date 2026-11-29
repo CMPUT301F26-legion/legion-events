@@ -116,8 +116,10 @@ document with any missing or extra field.
 | Field | Type |
 | --- | --- |
 | Document ID | String, not an extra stored field |
-| `ownerId` | User ID string |
-| `campsiteIds` | String array of 1 to 8 active campsite IDs owned by `ownerId` |
+| `ownerId` | User ID string of the host who created the lottery |
+| `campsiteIds` | String array of 1 to 8 offered campsite IDs: the host's active campsites and other owners' accepted ones |
+| `ownerIds` | Optional string array: the host plus the owner of every campsite in `campsiteIds`, no duplicates; absent means `[ownerId]` |
+| `invitedCampsiteIds` | Optional string array of other owners' campsites awaiting acceptance; absent means none. With `campsiteIds`, at most 8 |
 | `registrationStartAt`, `registrationEndAt` | Timestamp; start before end, end in the future when created |
 | `bookingStartAt`, `bookingEndAt` | Timestamp; booking starts no earlier than `registrationEndAt` |
 | `winnerCount` | Integer, 1 to `waitlistLimit` |
@@ -135,6 +137,28 @@ campsites cannot change and `waitlistLimit` cannot go below `entrantCount`. An u
 day keeps its saved timestamp, so an edit from another time zone does not move it.
 The owner can also end an open registration early from S16 by setting `registrationEndAt`
 to the server time; the draw then starts as for a registration that closed on schedule.
+
+### Shared lotteries (US 02.04.08)
+
+A host can offer other owners' campsites in one lottery. Consent is per lottery:
+
+- **Create:** `campsiteIds` holds only the host's own active campsites and `ownerIds` is
+  `[ownerId]`. Other owners' active campsites go in `invitedCampsiteIds`.
+- **Accept:** the invited campsite's owner appends it to `campsiteIds`, removes it from
+  `invitedCampsiteIds`, and adds their UID to `ownerIds`, changing nothing else. This is
+  allowed while `status` is `open`, no entrant has joined, and registration has not closed.
+- **Decline:** the invited owner removes only their own campsite from `invitedCampsiteIds`.
+- **Host edits:** the host may change dates, limits, and invitations as before, and may remove
+  an accepted campsite, but cannot add another owner's campsite to `campsiteIds` directly.
+  `ownerIds` must always equal the host plus the owners of `campsiteIds`. New invitations are
+  only allowed before entrants join.
+
+The host alone edits the lottery, ends registration, draws winners, and replaces declined
+winners. Every owner in `ownerIds` can read the lottery's waitlist and offers, send owner
+notices to its entrants, and receive entrant conversations about it. A reservation belongs to
+the owner of the booked campsite, who must be in `ownerIds`; that owner's app confirms it,
+locks its nights, and can reject or cancel it. Lotteries without `ownerIds` keep the
+single-owner behavior.
 
 ## Waitlist
 
@@ -179,7 +203,7 @@ match /ownerNotices/{id} {
   allow create: if activeUser() && request.resource.data.ownerId == request.auth.uid
     && request.resource.data.keys().hasAll(['ownerId','lotteryId','message','recipientIds','createdAt','updatedAt'])
     && request.resource.data.keys().hasOnly(['ownerId','lotteryId','message','recipientIds','createdAt','updatedAt'])
-    && lottery(request.resource.data.lotteryId).ownerId == request.auth.uid
+    && request.auth.uid in owners(lottery(request.resource.data.lotteryId))
     && text(request.resource.data.message, 1000) && request.resource.data.message.size() > 0
     && request.resource.data.recipientIds is list
     && request.resource.data.recipientIds.size() >= 1 && request.resource.data.recipientIds.size() <= 100
@@ -301,7 +325,7 @@ Rejecting (US 02.08.01) is one transaction that rechecks that the owner owns the
 | `ownerNotices/{newId}` create | The existing notice shape, with `recipientIds: [userId]` and the booking's `lotteryId` |
 
 The optional reason is only sent in the notice; no extra reservation field is written. The
-`ownerNotices` rule allows rejection notices because the owner owns the booking's lottery;
+`ownerNotices` rule allows rejection notices because the owner is in the booking's lottery `ownerIds`;
 a booking whose `lotteryId` is missing or another owner's (for example, a hand-made test record) is
 denied, and S17 reports "You don't have permission to reject this reservation."
 

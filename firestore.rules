@@ -43,7 +43,7 @@ service cloud.firestore {
       let l = lottery(d.lotteryId);
       let c = campsite(d.campsiteId);
       let o = offer(d.offerId);
-      return l.ownerId == d.ownerId && l.winnersDrawn == true && c.ownerId == d.ownerId && c.active == true
+      return d.ownerId in owners(l) && l.winnersDrawn == true && c.ownerId == d.ownerId && c.active == true
         && get(/databases/$(database)/documents/users/$(d.userId)).data.disabled == false
         && d.offerId == d.lotteryId + '_' + d.userId && d.campsiteId in l.campsiteIds && d.campsiteId in o.campsiteIds
         && o.expiresAt == l.bookingEndAt && o.respondedAt == d.createdAt
@@ -171,6 +171,79 @@ service cloud.firestore {
       return ownSite(ids,0) && ownSite(ids,1) && ownSite(ids,2) && ownSite(ids,3) && ownSite(ids,4)
         && ownSite(ids,5) && ownSite(ids,6) && ownSite(ids,7);
     }
+
+    // US 02.04.08: a host lottery may offer other owners' campsites. The host invites them in
+    // invitedCampsiteIds; each invited owner accepts or declines, and an accepted campsite moves to
+    // campsiteIds while its owner joins ownerIds. ownerIds always equals the host plus the owners of
+    // campsiteIds. Lotteries created before this feature omit both fields and have one owner.
+    function owners(l) { return l.get('ownerIds', [l.ownerId]); }
+    function invited(l) { return l.get('invitedCampsiteIds', []); }
+    function lotteryOwner(l) { return activeUser() && request.auth.uid in owners(l); }
+    function sameSet(a, b) { return a.difference(b).size() == 0 && b.difference(a).size() == 0; }
+    function siteOwner(ids, n) { return ids.size() > n ? campsite(ids[n]).ownerId : ''; }
+    function consistentOwners(d) {
+      let ids = d.campsiteIds;
+      let expected = [siteOwner(ids,0), siteOwner(ids,1), siteOwner(ids,2), siteOwner(ids,3), siteOwner(ids,4),
+        siteOwner(ids,5), siteOwner(ids,6), siteOwner(ids,7), d.ownerId].toSet().difference([''].toSet());
+      return owners(d) is list && owners(d).toSet().size() == owners(d).size() && sameSet(owners(d).toSet(), expected);
+    }
+    // On a host edit, the host's own campsites must be active; another owner's campsite may only stay
+    // if that owner accepted it earlier (it is already in campsiteIds).
+    function hostSite(ids, n) {
+      return ids.size() <= n || (ids[n] is string
+        && ((campsite(ids[n]).ownerId == request.auth.uid && campsite(ids[n]).active)
+          || (campsite(ids[n]).ownerId != request.auth.uid && ids[n] in resource.data.campsiteIds)));
+    }
+    function hostSites(ids) {
+      return hostSite(ids,0) && hostSite(ids,1) && hostSite(ids,2) && hostSite(ids,3) && hostSite(ids,4)
+        && hostSite(ids,5) && hostSite(ids,6) && hostSite(ids,7);
+    }
+    // New invitations name another owner's active campsite that is not already offered.
+    function inviteSite(d, before, n) {
+      let ids = invited(d);
+      return ids.size() <= n || (ids[n] is string && !(ids[n] in d.campsiteIds)
+        && (ids[n] in invited(before)
+          || (campsite(ids[n]).ownerId != d.ownerId && campsite(ids[n]).active)));
+    }
+    function validInvites(d, before) {
+      return invited(d) is list && invited(d).toSet().size() == invited(d).size()
+        && d.campsiteIds.size() + invited(d).size() <= 8
+        && inviteSite(d,before,0) && inviteSite(d,before,1) && inviteSite(d,before,2) && inviteSite(d,before,3)
+        && inviteSite(d,before,4) && inviteSite(d,before,5) && inviteSite(d,before,6) && inviteSite(d,before,7);
+    }
+    // An invited owner accepts one of their campsites while no entrant has joined: the host's app
+    // appends it to campsiteIds, removes it from invitedCampsiteIds, and adds the owner to ownerIds.
+    function acceptInvite() {
+      let before = resource.data;
+      let after = request.resource.data;
+      let n = before.campsiteIds.size();
+      return activeUser() && before.status == 'open' && before.winnersDrawn == false && before.entrantCount == 0
+        && request.time < before.registrationEndAt
+        && changedOnly(['campsiteIds','invitedCampsiteIds','ownerIds','updatedAt']) && updatedNow()
+        && after.campsiteIds.size() == n + 1 && after.campsiteIds[0:n] == before.campsiteIds
+        && after.campsiteIds[n] in invited(before)
+        && campsite(after.campsiteIds[n]).ownerId == request.auth.uid && campsite(after.campsiteIds[n]).active
+        && after.invitedCampsiteIds.size() == invited(before).size() - 1
+        && sameSet(after.invitedCampsiteIds.toSet(), invited(before).toSet().difference([after.campsiteIds[n]].toSet()))
+        && after.ownerIds.toSet().size() == after.ownerIds.size()
+        && sameSet(after.ownerIds.toSet(), owners(before).toSet().union([request.auth.uid].toSet()));
+    }
+    // An invited owner declines: exactly one invitation is removed, and it names their own campsite.
+    function declinedSite(before, after, n) {
+      let ids = invited(before);
+      return ids.size() <= n || ids[n] in after.invitedCampsiteIds || campsite(ids[n]).ownerId == request.auth.uid;
+    }
+    function declineInvite() {
+      let before = resource.data;
+      let after = request.resource.data;
+      return activeUser() && before.winnersDrawn == false
+        && changedOnly(['invitedCampsiteIds','updatedAt']) && updatedNow()
+        && after.invitedCampsiteIds is list && after.invitedCampsiteIds.size() == invited(before).size() - 1
+        && after.invitedCampsiteIds.toSet().difference(invited(before).toSet()).size() == 0
+        && declinedSite(before,after,0) && declinedSite(before,after,1) && declinedSite(before,after,2)
+        && declinedSite(before,after,3) && declinedSite(before,after,4) && declinedSite(before,after,5)
+        && declinedSite(before,after,6) && declinedSite(before,after,7);
+    }
     function entrantCounterChange(id) {
       let path = /databases/$(database)/documents/waitlist/$(id + '_' + request.auth.uid);
       let after = getAfter(path).data;
@@ -239,8 +312,10 @@ service cloud.firestore {
       allow read: if activeUser();
       allow create: if activeUser() && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.keys().hasAll(['ownerId','campsiteIds','registrationStartAt','registrationEndAt','bookingStartAt','bookingEndAt','winnerCount','waitlistLimit','entrantCount','status','winnersDrawn','createdAt','updatedAt'])
-        && request.resource.data.keys().hasOnly(['ownerId','campsiteIds','registrationStartAt','registrationEndAt','bookingStartAt','bookingEndAt','winnerCount','waitlistLimit','entrantCount','status','winnersDrawn','createdAt','updatedAt'])
+        && request.resource.data.keys().hasOnly(['ownerId','campsiteIds','registrationStartAt','registrationEndAt','bookingStartAt','bookingEndAt','winnerCount','waitlistLimit','entrantCount','status','winnersDrawn','createdAt','updatedAt','ownerIds','invitedCampsiteIds'])
         && validLottery(request.resource.data) && ownSites(request.resource.data.campsiteIds)
+        // A new lottery offers only the host's campsites; other owners' sites start as invitations.
+        && owners(request.resource.data) == [request.auth.uid] && validInvites(request.resource.data, {})
         && request.resource.data.entrantCount == 0 && request.resource.data.winnersDrawn == false
         && request.resource.data.status == 'open' && request.resource.data.registrationEndAt > request.time
         && request.resource.data.createdAt == request.time && updatedNow();
@@ -249,8 +324,12 @@ service cloud.firestore {
       // fixed and the limit cannot drop below the number who joined.
       allow update: if (mine(resource.data.ownerId) && resource.data.winnersDrawn == false
           && request.time < resource.data.registrationEndAt
-          && changedOnly(['campsiteIds','registrationStartAt','registrationEndAt','bookingStartAt','bookingEndAt','winnerCount','waitlistLimit','updatedAt'])
-          && validLottery(request.resource.data) && ownSites(request.resource.data.campsiteIds)
+          && changedOnly(['campsiteIds','registrationStartAt','registrationEndAt','bookingStartAt','bookingEndAt','winnerCount','waitlistLimit','updatedAt','ownerIds','invitedCampsiteIds'])
+          && validLottery(request.resource.data) && hostSites(request.resource.data.campsiteIds)
+          && consistentOwners(request.resource.data) && validInvites(request.resource.data, resource.data)
+          // Invitations can only be added before entrants join, since campsites are then fixed.
+          && (resource.data.entrantCount == 0
+            || invited(request.resource.data).toSet().difference(invited(resource.data).toSet()).size() == 0)
           // Equal to request.time ends registration now (S16 "End registration now"); validLottery
           // still requires it to be after registration opened.
           && request.resource.data.registrationEndAt >= request.time
@@ -259,12 +338,13 @@ service cloud.firestore {
           && (resource.data.entrantCount == 0 || request.resource.data.campsiteIds == resource.data.campsiteIds)
           && request.resource.data.waitlistLimit >= resource.data.entrantCount
           && updatedNow())
-        || endRegistrationUpdate() || entrantCounterChange(id) || localDrawUpdate(id);
+        || endRegistrationUpdate() || entrantCounterChange(id) || localDrawUpdate(id)
+        || acceptInvite() || declineInvite();
       allow delete: if false;
       // Permission-only eligibility probes: these documents are never stored. An owner can
       // distinguish an active entrant from a disabled/deleted one without reading private profiles.
       match /bookingEligibility/{uid} {
-        allow get: if mine(lottery(id).ownerId)
+        allow get: if lotteryOwner(lottery(id))
           && (uid == request.auth.uid || get(/databases/$(database)/documents/waitlist/$(id + '_' + uid)).data.userId == uid)
           && get(/databases/$(database)/documents/users/$(uid)).data.disabled == false;
         allow list, write: if false;
@@ -277,7 +357,7 @@ service cloud.firestore {
         && after.entrantCount >= 0 && after.entrantCount <= before.waitlistLimit;
     }
     match /waitlist/{id} {
-      allow read: if mine(resource.data.userId) || mine(lottery(resource.data.lotteryId).ownerId) || admin();
+      allow read: if mine(resource.data.userId) || lotteryOwner(lottery(resource.data.lotteryId)) || admin();
       allow create: if activeUser() && request.resource.data.userId == request.auth.uid
         && id == request.resource.data.lotteryId + '_' + request.auth.uid
         && request.resource.data.keys().hasAll(['lotteryId','userId','status','joinedAt','updatedAt'])
@@ -301,7 +381,7 @@ service cloud.firestore {
       allow delete: if false;
     }
     match /offers/{id} {
-      allow read: if mine(resource.data.userId) || mine(lottery(resource.data.lotteryId).ownerId) || admin();
+      allow read: if mine(resource.data.userId) || lotteryOwner(lottery(resource.data.lotteryId)) || admin();
       allow create: if (localDrawCommitted(request.resource.data.lotteryId)
         && request.resource.data.keys().hasAll(['lotteryId','userId','campsiteIds','status','response','expiresAt','createdAt','updatedAt'])
         && request.resource.data.keys().hasOnly(['lotteryId','userId','campsiteIds','status','response','expiresAt','createdAt','updatedAt'])
@@ -327,7 +407,7 @@ service cloud.firestore {
             && request.resource.data.response == 'accept'
             && acceptedRequest(request.resource.data.reservationId, id, resource.data.lotteryId, request.auth.uid))))
         || (resource.data.status == 'pending' && resource.data.response == 'accept'
-          && mine(lottery(resource.data.lotteryId).ownerId) && updatedNow()
+          && lotteryOwner(lottery(resource.data.lotteryId)) && updatedNow()
           && ((changedOnly(['status','updatedAt']) && request.resource.data.status == 'used'
               && bookingConfirmed(resource.data.reservationId))
             || (changedOnly(['response','reservationId','respondedAt','updatedAt']) && request.resource.data.response == null
@@ -368,7 +448,8 @@ service cloud.firestore {
         && request.time < offer(request.resource.data.offerId).expiresAt
         && request.time >= lottery(request.resource.data.lotteryId).bookingStartAt
         && request.time < lottery(request.resource.data.lotteryId).bookingEndAt
-        && request.resource.data.ownerId == lottery(request.resource.data.lotteryId).ownerId
+        // The reservation belongs to the campsite's owner, who must be one of the lottery's owners.
+        && request.resource.data.ownerId in owners(lottery(request.resource.data.lotteryId))
         && request.resource.data.campsiteId in offer(request.resource.data.offerId).campsiteIds
         && request.resource.data.campsiteId in lottery(request.resource.data.lotteryId).campsiteIds
         && campsite(request.resource.data.campsiteId).active == true
@@ -450,7 +531,7 @@ service cloud.firestore {
         && request.resource.data.ownerId == campsite(request.resource.data.campsiteId).ownerId
         && request.resource.data.entrantId != request.resource.data.ownerId && campsite(request.resource.data.campsiteId).active
         && request.resource.data.lastMessage == ''
-        && (request.resource.data.lotteryId == null || (lottery(request.resource.data.lotteryId).ownerId == request.resource.data.ownerId
+        && (request.resource.data.lotteryId == null || (request.resource.data.ownerId in owners(lottery(request.resource.data.lotteryId))
           && request.resource.data.campsiteId in lottery(request.resource.data.lotteryId).campsiteIds))
         && (request.resource.data.reservationId == null || (get(/databases/$(database)/documents/reservations/$(request.resource.data.reservationId)).data.userId == request.auth.uid
           && get(/databases/$(database)/documents/reservations/$(request.resource.data.reservationId)).data.campsiteId == request.resource.data.campsiteId))
@@ -516,7 +597,7 @@ service cloud.firestore {
       allow create: if activeUser() && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.keys().hasAll(['ownerId','lotteryId','message','recipientIds','createdAt','updatedAt'])
         && request.resource.data.keys().hasOnly(['ownerId','lotteryId','message','recipientIds','createdAt','updatedAt'])
-        && lottery(request.resource.data.lotteryId).ownerId == request.auth.uid
+        && request.auth.uid in owners(lottery(request.resource.data.lotteryId))
         && text(request.resource.data.message, 1000) && request.resource.data.message.size() > 0
         && request.resource.data.recipientIds is list && request.resource.data.recipientIds.size() >= 1
         && request.resource.data.recipientIds.size() <= 100 && request.resource.data.createdAt == request.time && updatedNow();
