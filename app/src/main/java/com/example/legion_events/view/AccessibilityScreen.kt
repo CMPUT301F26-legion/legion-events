@@ -75,8 +75,10 @@ fun AccessibilityScreen(
                     Switch(checked = draft.colorBlind, onCheckedChange = null)
                 }
             }
-            Choices("Text size", TextSize.entries, draft.textSize, TextSize::label, onTextSize)
-            Choices("Button and control size", ControlSize.entries, draft.controlSize, ControlSize::label, onControlSize)
+            Choices("Text size", "Makes all text bigger. Buttons grow only to fit it.",
+                TextSize.entries, draft.textSize, TextSize::label, onTextSize)
+            Choices("Button and control size", "Makes buttons, switches, and tap areas bigger. Text stays the same.",
+                ControlSize.entries, draft.controlSize, ControlSize::label, onControlSize)
             Text("Preview", style = MaterialTheme.typography.titleSmall)
             LegioneventsTheme(darkTheme = darkTheme, accessibility = draft) { Preview() }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -90,11 +92,13 @@ fun AccessibilityScreen(
     }
 }
 
-/** One labelled radio group; each row is fully tappable. */
+/** One labelled radio group with a one-line explanation; each row is fully tappable. */
 @Composable
-private fun <T> Choices(title: String, options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+private fun <T> Choices(title: String, hint: String, options: List<T>, selected: T, label: (T) -> String,
+    onSelect: (T) -> Unit) {
     Column(Modifier.selectableGroup()) {
         Text(title, style = MaterialTheme.typography.titleSmall)
+        Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         options.forEach { option ->
             Row(
                 Modifier.fillMaxWidth()
@@ -110,7 +114,7 @@ private fun <T> Choices(title: String, options: List<T>, selected: T, label: (T)
     }
 }
 
-/** A sample listing drawn with the draft settings, like the S11b mockup. Its button does nothing. */
+/** A sample listing drawn with the draft settings, like the S11b mockup. Its switch and button do nothing. */
 @Composable
 private fun Preview() {
     val colors = MaterialTheme.colorScheme
@@ -121,6 +125,10 @@ private fun Preview() {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill("Selected", colors.primary, colors.onPrimary)
                 Pill("Not selected", colors.errorContainer, colors.onErrorContainer)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Notify me", Modifier.weight(1f))
+                Switch(checked = true, onCheckedChange = null)
             }
             Button(onClick = {}, modifier = Modifier.fillMaxWidth()) { Text("Join waiting list") }
         }

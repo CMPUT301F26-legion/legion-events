@@ -19,13 +19,14 @@ enum class TextSize(val scale: Float, val label: String) {
 }
 
 /**
- * A button and control size choice. It scales buttons, fields, icons, and spacing, but not text.
+ * A button and control size choice. It scales buttons, switches, fields, icons, tap areas, and spacing,
+ * but not text, so it is clearly different from [TextSize].
  * @property scale Multiplier for every dp size in the app.
  * @property label Name shown on S11b.
  */
 enum class ControlSize(val scale: Float, val label: String) {
     NORMAL(1f, "Normal"),
-    LARGE(1.15f, "Large"),
+    LARGE(1.3f, "Large"),
 }
 
 /**

@@ -57,6 +57,6 @@ class ThemeControllerTest {
 
     @Test fun sizesGrowInOrder() {
         assertEquals(listOf(1f, 1.25f, 1.5f), TextSize.entries.map { it.scale })
-        assertEquals(listOf(1f, 1.15f), ControlSize.entries.map { it.scale })
+        assertEquals(listOf(1f, 1.3f), ControlSize.entries.map { it.scale })
     }
 }

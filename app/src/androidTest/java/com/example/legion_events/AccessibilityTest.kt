@@ -107,7 +107,7 @@ class AccessibilityTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Saved. Applied across the app.").fetchSemanticsNodes().isNotEmpty() }
         compose.runOnIdle {
             assertNotEquals(ForestGreen, palette.primary)
-            assertEquals(baseDensity * 1.15f, density, 0.001f)
+            assertEquals(baseDensity * 1.3f, density, 0.001f)
             assertEquals(baseText * 1.5f, text, 0.01f)
             assertEquals(AccessibilitySettings(true, TextSize.EXTRA_LARGE, ControlSize.LARGE),
                 ThemeController(ThemePreferences(preferences)).accessibility.value)
