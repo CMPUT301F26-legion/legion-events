@@ -1025,7 +1025,8 @@ fun AppNavigation(
                     }
                     val ratingState by moderation.state.collectAsStateWithLifecycle()
                     AdminRatingsScreen(ratingState, { navController.popBackStack() }, moderation::refresh,
-                        moderation::requestRemove, moderation::confirmRemove, moderation::cancelRemove)
+                        moderation::requestRemove, moderation::confirmRemove, moderation::cancelRemove,
+                        moderation::requestRemoveReview)
                 }
             }
             composable(ADMIN_LOGS_ROUTE) {

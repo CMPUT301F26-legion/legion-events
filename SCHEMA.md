@@ -352,9 +352,11 @@ Completed-stay access is checked by this app's repository. The client does not
 update campsite `ratingAverage` or `ratingCount`; refreshing those protected fields
 requires trusted backend aggregation.
 
-The S19 Ratings tab (US 03.09.01) lists every rating and lets an admin delete
-`ratings/{campsiteId}_{userId}`; the ratings rule already allows delete for the rater or an
-admin. Like any rating change, a removal does not recalculate `ratingAverage` or `ratingCount`.
+The S19 Ratings tab lists every rating with its review. An admin can delete the whole
+`ratings/{campsiteId}_{userId}` document (US 03.09.01), or remove only the `review` field and
+keep the score (US 03.10.01); the rules allow an admin update that changes only `review` (by
+deleting it) and `updatedAt`. After an admin removes a review, its author may post a new one.
+Like any rating change, a removal does not recalculate `ratingAverage` or `ratingCount`.
 
 ## Lottery notifications
 
