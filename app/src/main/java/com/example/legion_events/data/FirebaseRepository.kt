@@ -23,6 +23,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
@@ -143,6 +144,27 @@ class FirebaseRepository(
             ratingAverage = (get("ratingAverage") as? Number)?.toDouble() ?: 0.0,
             ratingCount = getLong("ratingCount") ?: 0,
         )
+    }
+
+    /**
+     * Listens to the signed-in user's own profile; the rules let a disabled user still read it.
+     * Only server-confirmed snapshots count: a cached copy can still say "disabled" after an admin
+     * re-enabled the account, which would block it again right after "Check again".
+     */
+    override fun observeDisabled(): Flow<Boolean> = callbackFlow {
+        val uid = auth.currentUser?.uid
+        if (uid == null) {
+            close()
+            return@callbackFlow
+        }
+        val listener = firestore.collection("users").document(uid)
+            .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+                when {
+                    error != null -> close(error)
+                    snapshot != null && !snapshot.metadata.isFromCache -> trySend(snapshot.getBoolean("disabled") == true)
+                }
+            }
+        awaitClose { listener.remove() }
     }
 
     /**

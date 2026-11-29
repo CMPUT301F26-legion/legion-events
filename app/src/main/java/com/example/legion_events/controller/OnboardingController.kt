@@ -15,8 +15,10 @@ import com.example.legion_events.data.UserInitializationException
 import com.example.legion_events.data.UserRepository
 import com.example.legion_events.model.UserProfile
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** The account setup state that the screen should display. */
@@ -75,8 +77,12 @@ class OnboardingController(private val repository: UserRepository) : ViewModel()
         initialize()
     }
 
+    /** Watches the open account, so an admin's removal shows the disabled screen without a restart. */
+    private var disabledWatch: Job? = null
+
     /** Opens the account in a lifecycle-aware coroutine and updates the screen state. */
     private fun initialize() {
+        disabledWatch?.cancel()
         viewModelScope.launch {
             mutableState.value = try {
                 val profile = repository.initializeUser()
@@ -89,6 +95,21 @@ class OnboardingController(private val repository: UserRepository) : ViewModel()
                 OnboardingState.Error(error.message ?: "Could not open your account. Please retry.")
             } catch (_: Exception) {
                 OnboardingState.Error("Could not open your account. Check your connection and retry.")
+            }
+            if (state.value is OnboardingState.Ready) watchForDisable()
+        }
+    }
+
+    /** Blocks the open account once it is disabled; a failed watch keeps it open until the next launch checks again. */
+    private fun watchForDisable() {
+        disabledWatch = viewModelScope.launch {
+            try {
+                repository.observeDisabled().first { it }
+                mutableState.value = OnboardingState.Blocked
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // NoSuchElementException (the watch ended) or a read failure: stay open.
             }
         }
     }

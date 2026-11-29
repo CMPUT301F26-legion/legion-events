@@ -8,6 +8,8 @@
 package com.example.legion_events.data
 
 import com.example.legion_events.model.UserProfile
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 /** Gives controllers a way to open an account without depending on Firebase directly. */
 interface UserRepository {
@@ -18,6 +20,13 @@ interface UserRepository {
      * @throws AccountDisabledException If authentication reports a disabled account.
      */
     suspend fun initializeUser(): UserProfile
+
+    /**
+     * Watches whether an admin has disabled the signed-in account (US 03.05.01), so the app can block it
+     * without waiting for a restart. Defaults to never emitting for repositories that can't watch.
+     * @return true once the account is disabled; may fail if the profile can't be read.
+     */
+    fun observeDisabled(): Flow<Boolean> = emptyFlow()
 }
 
 /**

@@ -16,6 +16,11 @@ import com.example.legion_events.model.UserProfile
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -152,14 +157,41 @@ class OnboardingControllerTest {
         assertEquals(OnboardingState.Loading, controller.state.value)
     }
 
+    @Test
+    fun disablingTheOpenAccountBlocksItWithoutARestart() = runTest(dispatcher) {
+        val repository = FakeRepository { UserProfile(uid = "entrant") }
+        val controller = controller(repository)
+        runCurrent()
+        assertEquals(OnboardingState.Ready(UserProfile(uid = "entrant")), controller.state.value)
+        assertEquals(1, repository.watchers)
+
+        repository.disabled.value = true
+        runCurrent()
+        assertEquals(OnboardingState.Blocked, controller.state.value)
+        assertEquals(0, repository.watchers)
+    }
+
+    @Test
+    fun aFailedWatchKeepsTheAccountOpen() = runTest(dispatcher) {
+        val repository = FakeRepository { UserProfile(uid = "entrant") }.apply { failWatch = true }
+        val controller = controller(repository)
+        runCurrent()
+        assertEquals(OnboardingState.Ready(UserProfile(uid = "entrant")), controller.state.value)
+    }
+
     private fun controller(repository: UserRepository): OnboardingController =
         ViewModelProvider.create(store, OnboardingController.Factory(repository))[OnboardingController::class]
 
     private class FakeRepository(private val initialize: suspend () -> UserProfile) : UserRepository {
         var calls = 0
+        var watchers = 0
+        var failWatch = false
+        val disabled = MutableStateFlow(false)
         override suspend fun initializeUser(): UserProfile {
             calls++
             return initialize()
         }
+        override fun observeDisabled(): Flow<Boolean> =
+            if (failWatch) flow { error("Offline") } else disabled.onStart { watchers++ }.onCompletion { watchers-- }
     }
 }
