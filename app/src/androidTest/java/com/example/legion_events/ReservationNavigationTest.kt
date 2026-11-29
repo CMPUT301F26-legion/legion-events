@@ -198,10 +198,10 @@ class ReservationNavigationTest {
         waitFor("View reservation")
         compose.onNodeWithText("View reservation").performClick()
         waitFor("Total: $65.50 CAD")
-        compose.onNodeWithText("Cancel reservation").performScrollTo().performClick()
+        scrollTo(hasText("Cancel reservation")).performClick()
         compose.onNodeWithText("Keep reservation").performClick()
         compose.runOnIdle { assertEquals(0, repository.requests) }
-        compose.onNodeWithText("Cancel reservation").performScrollTo().performClick()
+        scrollTo(hasText("Cancel reservation")).performClick()
         compose.onNodeWithText("Request cancellation").performClick()
         waitFor("Cancellation requested. Waiting for processing; your dates remain reserved.")
         compose.onNodeWithText("Download cancellation CSV").assertDoesNotExist()
@@ -215,7 +215,7 @@ class ReservationNavigationTest {
         compose.waitUntil(8_000) {
             compose.onAllNodesWithText("Reservation cancelled. Your dates have been released.").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("Download cancellation CSV").performScrollTo().assertIsDisplayed()
+        scrollTo(hasText("Download cancellation CSV")).assertIsDisplayed()
         compose.onNodeWithText("Cancel reservation").assertDoesNotExist()
         compose.onNodeWithContentDescription("Back").performClick()
         waitFor("No active reservations")
@@ -234,14 +234,14 @@ class ReservationNavigationTest {
         waitFor("View reservation")
         compose.onNodeWithText("View reservation").performClick()
         waitFor("Total: $65.50 CAD")
-        compose.onNodeWithText("Cancel reservation").performScrollTo().performClick()
+        scrollTo(hasText("Cancel reservation")).performClick()
         compose.onNodeWithText("Request cancellation").performClick()
         waitFor("Could not confirm your cancellation request. Refresh to check, then try again.")
         compose.onNodeWithText("Download cancellation CSV").assertDoesNotExist()
         compose.onNodeWithText("Refresh").performClick()
         waitFor("Total: $65.50 CAD")
         compose.runOnIdle { repository.failCancellation = false }
-        compose.onNodeWithText("Cancel reservation").performScrollTo().performClick()
+        scrollTo(hasText("Cancel reservation")).performClick()
         compose.onNodeWithText("Request cancellation").performClick()
         waitFor("Cancellation requested. Waiting for processing; your dates remain reserved.")
         compose.runOnIdle { assertEquals(2, repository.requests) }
@@ -264,6 +264,10 @@ class ReservationNavigationTest {
         }
         waitFor("Explore campsites")
     }
+
+    /** Scrolls the details list to [matcher]; its bottom buttons are not composed on short screens. */
+    private fun scrollTo(matcher: SemanticsMatcher) =
+        compose.onAllNodes(hasScrollToIndexAction()).onFirst().performScrollToNode(matcher).let { compose.onNode(matcher) }
 
     /** Waits for asynchronous controller state to be rendered. */
     private fun waitFor(text: String) {

@@ -20,14 +20,13 @@ import kotlinx.coroutines.tasks.await
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /** Exercises the live decline transaction against a designated test project's rules. */
 class BookingOfferFirebaseIntegrationTest {
     @Test
     fun prepareTestUser() = runBlocking {
-        val app = testApp()
+        val app = testApp() ?: return@runBlocking
         val auth = FirebaseAuth.getInstance(app)
         val firestore = FirebaseFirestore.getInstance(app)
         val profile = FirebaseRepository(auth, firestore).initializeUser()
@@ -40,7 +39,7 @@ class BookingOfferFirebaseIntegrationTest {
 
     @Test
     fun decliningOwnedOfferPersistsAndRetryPreservesTimestamp() = runBlocking {
-        val app = testApp()
+        val app = testApp() ?: return@runBlocking
         val offerId = InstrumentationRegistry.getArguments().getString("offerTestId").orEmpty()
         require(offerId.matches(Regex("decline-test-[A-Za-z0-9_-]+"))) {
             "Pass the ID of a fresh decline-test-* fixture as offerTestId."
@@ -78,10 +77,14 @@ class BookingOfferFirebaseIntegrationTest {
         assertEquals(after.data, document.get(Source.SERVER).await().data)
     }
 
-    /** Reuses a test-only identity across the two invocations on the same device. */
-    private fun testApp(): FirebaseApp {
+    /**
+     * Reuses a test-only identity across the two invocations on the same device.
+     * Opt-in: returns null without the argument, so the tests return at once. A JUnit assumption is
+     * reported as a failure by the connected-test runner, which would turn every normal run red.
+     */
+    private fun testApp(): FirebaseApp? {
         val arguments = InstrumentationRegistry.getArguments()
-        assumeTrue(arguments.getString("verifyFirebaseOfferDecline") == "true")
+        if (arguments.getString("verifyFirebaseOfferDecline") != "true") return null
         val expectedProject = arguments.getString("offerTestProject").orEmpty()
         val options = FirebaseApp.getInstance().options
         require(expectedProject.isNotBlank() && expectedProject == options.projectId) {

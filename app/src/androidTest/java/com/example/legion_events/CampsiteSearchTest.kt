@@ -60,10 +60,13 @@ class CampsiteSearchTest {
         openSearch()
         compose.onNodeWithText("Available at").assertIsDisplayed()
         compose.onNodeWithText("Location").performTextInput("jasper")
+        // Results sit below the filters; on short screens they start off screen.
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Spruce Creek"))
         compose.onNodeWithText("Spruce Creek").assertIsDisplayed()
         compose.onNodeWithText("Pine Ridge").assertDoesNotExist()
         compose.onNodeWithText("Location").performTextClearance()
         compose.onNodeWithText("Guests").performTextInput("6")
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Pine Ridge"))
         compose.onNodeWithText("Pine Ridge").assertIsDisplayed()
         compose.onNodeWithText("Spruce Creek").assertDoesNotExist()
         compose.onNodeWithText("Guests").performTextClearance()

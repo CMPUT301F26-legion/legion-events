@@ -23,7 +23,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.security.MessageDigest
 
@@ -31,9 +30,9 @@ import java.security.MessageDigest
 class FirebaseRegistrationIntegrationTest {
     @Test
     fun freshRegistrationAndConcurrentRetriesPreserveOneProfile() = runBlocking {
-        assumeTrue(
-            InstrumentationRegistry.getArguments().getString("verifyFirebaseRegistration") == "true",
-        )
+        // Opt-in: returns at once without the argument. A JUnit assumption here is reported as a
+        // failure by the connected-test runner, which would turn every normal run red.
+        if (InstrumentationRegistry.getArguments().getString("verifyFirebaseRegistration") != "true") return@runBlocking
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val appName = "onboarding-integration-check"
         val app = FirebaseApp.getApps(context).firstOrNull { it.name == appName }
