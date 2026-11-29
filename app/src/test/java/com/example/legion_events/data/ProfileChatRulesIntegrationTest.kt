@@ -114,6 +114,17 @@ class ProfileChatRulesIntegrationTest {
         listOf(alice, disabled).sorted().let { (a, b) -> attempt(alice, peer(a, b)) }
     }
 
+    /** Campsite threads name the campsite's real owner, are started by their entrant, and need an active campsite. */
+    @Test fun invalidCampsiteThreadsAreRejected() {
+        val closed = "closed-$tag"
+        seed("campsites/$closed", mapOf("ownerId" to owner, "active" to false, "name" to "Removed campsite"))
+        fun attempt(uid: String, fields: Map<String, Any?>) =
+            commit(uid, listOf(update("conversations/bad-${UUID.randomUUID()}", fields, create = true)), expected = 403)
+        attempt(alice, conversation(alice) + ("ownerId" to outsider))
+        attempt(outsider, conversation(alice))
+        attempt(alice, conversation(alice) + ("campsiteId" to closed))
+    }
+
     /** Deleting the profile and its current owned image in the same commit is allowed by the real rules. */
     @Test fun profileAndCurrentPhotoCanBeDeletedAtomically() {
         commit(alice, listOf(mapOf("delete" to prefix + "photos/$photo"), mapOf("delete" to prefix + "users/$alice")))

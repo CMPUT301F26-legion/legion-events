@@ -541,15 +541,13 @@ service cloud.firestore {
     }
     match /conversations/{id} {
       allow read: if participant(resource.data) || admin();
+      // The creator must be a member: the entrant of a campsite thread, or either user of a peer-to-peer one.
       allow create: if activeUser()
         && request.resource.data.keys().hasAll(['campsiteId','lotteryId','reservationId','entrantId','ownerId','lastMessage','createdAt','updatedAt'])
         && request.resource.data.keys().hasOnly(['campsiteId','lotteryId','reservationId','entrantId','ownerId','lastMessage','createdAt','updatedAt'])
         && request.resource.data.entrantId != request.resource.data.ownerId
         && request.resource.data.lastMessage == ''
-        && (request.resource.data.lotteryId == null || (request.resource.data.ownerId in owners(lottery(request.resource.data.lotteryId))
-          && request.resource.data.campsiteId in lottery(request.resource.data.lotteryId).campsiteIds))
-        && (request.resource.data.reservationId == null || (get(/databases/$(database)/documents/reservations/$(request.resource.data.reservationId)).data.userId == request.auth.uid
-          && get(/databases/$(database)/documents/reservations/$(request.resource.data.reservationId)).data.campsiteId == request.resource.data.campsiteId))
+        && (campsiteChat(request.resource.data) || peerChat(request.resource.data))
         && request.resource.data.createdAt == request.time && updatedNow();
       // lastMessage is a display preview; participants cannot change membership.
       allow update: if participant(resource.data) && changedOnly(['lastMessage','updatedAt'])
