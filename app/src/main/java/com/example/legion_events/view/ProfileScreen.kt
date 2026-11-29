@@ -2,9 +2,9 @@
  * ProfileScreen.kt
  *
  * Purpose: S11 Profile & settings: edit name, email, and phone, opt out of notifications, open the
- *   dashboards and policy, and delete the profile.
+ *   dashboards, accessibility settings, and policy, and delete the profile.
  * Role: View in MVC. Renders ProfileState and forwards actions to ProfileController.
- * Outstanding issues: Accessibility settings (S11b) remain separate work.
+ * Outstanding issues: None.
  */
 package com.example.legion_events.view
 
@@ -45,6 +45,7 @@ import com.example.legion_events.controller.ProfilePhotoState
  * @param onRetryPhoto Retries the failed image operation.
  * @param onReloadPhoto Discards a failed image operation and reloads the current image.
  * @param onMessages Opens private conversations separately from announcements.
+ * @param onAccessibility Opens S11b Accessibility settings.
  */
 @Composable
 fun ProfileScreen(
@@ -67,6 +68,7 @@ fun ProfileScreen(
     onRetryPhoto: () -> Unit,
     onReloadPhoto: () -> Unit,
     onMessages: () -> Unit,
+    onAccessibility: () -> Unit = {},
 ) {
     val enabled = !state.saving && !state.deleting && !photo.mutating
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
@@ -108,6 +110,7 @@ fun ProfileScreen(
                     TextButton(onClick = onOwnerDashboard) { Text("Manage my campsites") }
                     TextButton(onClick = onMessages) { Text("Messages") }
                     if (state.admin) TextButton(onClick = onAdminDashboard) { Text("Admin dashboard") }
+                    TextButton(onClick = onAccessibility) { Text("Accessibility settings") }
                     TextButton(onClick = onPolicy) { Text("App policy & guidelines") }
                     TextButton(onClick = onDelete, enabled = enabled) {
                         Text(if (state.deleting) "Deleting profile…" else "Delete profile", color = MaterialTheme.colorScheme.error)

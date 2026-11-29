@@ -4,7 +4,7 @@
  * Purpose: Shared router: onboarding, S01 welcome, every screen route (S01 to S20), and the bottom
  *   bar.
  * Role: Controller in MVC; also the navigation skeleton every team member registers screens in.
- * Outstanding issues: Screens still listed in PLACEHOLDER_SCREENS await implementation.
+ * Outstanding issues: None; PLACEHOLDER_SCREENS is empty but kept for routes added before their screens.
  */
 package com.example.legion_events.controller
 
@@ -52,7 +52,9 @@ import com.example.legion_events.data.BookingRepository
 import com.example.legion_events.data.FirebaseBookingRepository
 import com.example.legion_events.view.BookingFlowActions
 import com.example.legion_events.view.BookingFlowScreen
+import com.example.legion_events.view.AccessibilityScreen
 import com.example.legion_events.view.HomeScreen
+import com.example.legion_events.model.AccessibilitySettings
 import com.example.legion_events.view.InboxScreen
 import com.example.legion_events.view.QrScanScreen
 import com.example.legion_events.view.ReservationsScreen
@@ -257,9 +259,7 @@ internal const val ADMIN_LOGS_ROUTE = "admin/logs"
  * Screens that have a route but are not built yet, with their mockup titles.
  * When you build one, remove it here and register it in [AppNavigation]. Add route arguments then too.
  */
-private val PLACEHOLDER_SCREENS = mapOf(
-    ACCESSIBILITY_ROUTE to "Accessibility settings",
-)
+private val PLACEHOLDER_SCREENS = mapOf<String, String>()
 
 /**
  * A bottom-bar destination.
@@ -357,6 +357,9 @@ private fun campsiteEditRoute(campsiteId: String?) =
  * @param messages Supplies private chat, independently of announcements.
  * @param bookings Supplies offered choices and explicit request submission.
  * @param bookingRequestsEnabled Enables submission only after the trusted backend is operational.
+ * @param darkTheme Whether dark mode is on, so the S11b preview matches the app.
+ * @param accessibility The accessibility choices the app currently uses.
+ * @param onSaveAccessibility Applies and stores new accessibility choices app-wide.
  */
 @Composable
 fun AppNavigation(
@@ -387,6 +390,9 @@ fun AppNavigation(
     messages: MessageRepository = FirebaseMessageRepository.instance,
     bookings: BookingRepository = FirebaseBookingRepository.instance,
     bookingRequestsEnabled: Boolean = BuildConfig.BOOKING_REQUESTS_ENABLED,
+    darkTheme: Boolean = false,
+    accessibility: AccessibilitySettings = AccessibilitySettings(),
+    onSaveAccessibility: (AccessibilitySettings) -> Unit = {},
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
     val current by navController.currentBackStackEntryAsState()
@@ -507,6 +513,15 @@ fun AppNavigation(
             }
             composable(POLICY_ROUTE) {
                 PolicyScreen { navController.popBackStack() }
+            }
+            composable(ACCESSIBILITY_ROUTE) {
+                // A device setting, so it needs no account.
+                val settings: AccessibilityController = viewModel(factory = viewModelFactory {
+                    initializer { AccessibilityController(accessibility, onSaveAccessibility) }
+                })
+                val accessibilityState by settings.state.collectAsStateWithLifecycle()
+                AccessibilityScreen(accessibilityState, darkTheme, { navController.popBackStack() }, settings::setColorBlind,
+                    settings::setTextSize, settings::setControlSize, settings::reset, settings::save)
             }
             composable(LOTTERIES_ROUTE) {
                 RequireAccount(state, controller) {
@@ -717,6 +732,7 @@ fun AppNavigation(
                         onRetry = profile::retry,
                         photo = photo, onPickPhoto = pickPhoto, onRemovePhoto = image::removePhoto, onRetryPhoto = image::retry, onReloadPhoto = image::load,
                         onMessages = { navController.navigate(MESSAGES_ROUTE) { launchSingleTop = true } },
+                        onAccessibility = { navController.navigate(ACCESSIBILITY_ROUTE) { launchSingleTop = true } },
                     )
                 }
             }
