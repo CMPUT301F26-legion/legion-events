@@ -34,3 +34,18 @@ data class Rating(
         require(review == null || (review.isNotBlank() && review.length <= MAX_REVIEW_LENGTH)) { "Invalid review text." }
     }
 }
+
+/**
+ * Average score and number of ratings for one campsite.
+ * @property average Mean score from 1 to 5.
+ * @property count Number of saved ratings behind the average.
+ */
+data class RatingSummary(val average: Double, val count: Long)
+
+/** Groups saved ratings by campsite, so listings show averages without a trusted backend updater. */
+fun summarizeRatings(ratings: List<Rating>): Map<String, RatingSummary> =
+    ratings.groupBy { it.campsiteId }.mapValues { (_, saved) -> RatingSummary(saved.map { it.score }.average(), saved.size.toLong()) }
+
+/** Returns this listing with averages from its saved ratings; a null summary means it has none. */
+fun Campsite.withRatings(summary: RatingSummary?): Campsite =
+    copy(ratingAverage = summary?.average ?: 0.0, ratingCount = summary?.count ?: 0)

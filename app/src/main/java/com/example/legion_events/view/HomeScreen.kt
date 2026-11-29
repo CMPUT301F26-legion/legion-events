@@ -212,9 +212,15 @@ private fun CampsiteListing(site: Campsite, onClick: () -> Unit) {
             Text(site.locationName, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("Up to ${site.maxGuests} guests")
             Text(campsitePrice(site.pricePerNight), fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
+            Text(campsiteRating(site.ratingAverage, site.ratingCount), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
+
+/** Formats a campsite's average score and rating count, e.g. "4.5 / 5 · 2 ratings" (US 01.01.04). */
+internal fun campsiteRating(average: Double, count: Long): String =
+    if (count <= 0) "No ratings yet"
+    else String.format(Locale.CANADA, "%.1f / 5 · %d %s", average, count, if (count == 1L) "rating" else "ratings")
 
 /** Formats integer CAD cents without rounding a floating-point price. */
 internal fun campsitePrice(cents: Long): String =

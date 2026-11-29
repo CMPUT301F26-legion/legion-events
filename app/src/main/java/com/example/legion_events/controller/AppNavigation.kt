@@ -475,6 +475,7 @@ fun AppNavigation(
                     })
                     val joining by join.state.collectAsStateWithLifecycle()
                     CampsiteDetailsScreen(information, { navController.popBackStack() }, detail::retry, detail::retryPhotos,
+                        onRetryRatings = detail::retryRatings,
                         onMessageOwner = information.campsite?.takeIf { it.ownerId != userId }?.let { site ->
                             { navController.navigate(contactOwnerRoute(site.id)) { launchSingleTop = true } }
                         }) {
