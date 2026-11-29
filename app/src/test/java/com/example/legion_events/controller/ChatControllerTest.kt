@@ -166,6 +166,20 @@ class ChatControllerTest {
         controller.pause()
     }
 
+    @Test fun slowRelatedUsersDoNotHideConversationsThatArrivedFirst() = runTest(dispatcher) {
+        val firstSnapshot = CompletableDeferred<Unit>(); repository.listGate = firstSnapshot
+        val people = CompletableDeferred<List<String>>()
+        val controller = MessagesController(repository) { people.await() }
+        controller.resume(); runCurrent()
+        firstSnapshot.complete(Unit); runCurrent()
+        assertFalse(controller.state.value.loading)
+        people.complete(listOf("owner")); runCurrent()
+        assertFalse(controller.state.value.loading)
+        assertEquals("thread", controller.state.value.conversations.single().conversation.id)
+        assertEquals(listOf("owner"), controller.state.value.relatedUserIds)
+        controller.pause()
+    }
+
     /** Creates the controller in a real navigation-like ViewModelStore with a restorable draft. */
     private fun controller(saved: SavedStateHandle = SavedStateHandle()): ChatController = ViewModelProvider.create(store, viewModelFactory {
         initializer { ChatController(repository, saved, campsiteId = "pine") }
@@ -179,6 +193,7 @@ class ChatControllerTest {
         val messages = MutableStateFlow(emptyList<ChatMessage>())
         var starts = 0; var sends = 0; var listeners = 0; var listListeners = 0
         var available = true; var failSend = false
+        var listGate: CompletableDeferred<Unit>? = null
         val ids = mutableListOf<String>()
         override suspend fun startConversation(campsiteId: String): String { starts++; return "thread" }
         val peerStarts = mutableListOf<String>(); val sent = mutableListOf<Pair<String, String>>()
@@ -193,7 +208,7 @@ class ChatControllerTest {
         override fun observeMessages(conversationId: String) = messages.onStart { listeners++ }.onCompletion { listeners-- }
         override fun observeConversations() = flow {
             listListeners++
-            try { emit(listOf(summary)); awaitCancellation() } finally { listListeners-- }
+            try { listGate?.await(); emit(listOf(summary)); awaitCancellation() } finally { listListeners-- }
         }
         override suspend fun send(conversationId: String, messageId: String, text: String) {
             sends++; ids += messageId; sent += messageId to text
