@@ -47,6 +47,11 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.legion_events.R
+import com.example.legion_events.BuildConfig
+import com.example.legion_events.data.BookingRepository
+import com.example.legion_events.data.FirebaseBookingRepository
+import com.example.legion_events.view.BookingFlowActions
+import com.example.legion_events.view.BookingFlowScreen
 import com.example.legion_events.view.HomeScreen
 import com.example.legion_events.view.InboxScreen
 import com.example.legion_events.view.QrScanScreen
@@ -108,12 +113,15 @@ import com.example.legion_events.view.AdminCampsiteScreen
 import com.example.legion_events.view.AdminCampsitesScreen
 import com.example.legion_events.view.AdminImagesScreen
 import com.example.legion_events.view.AdminLogsScreen
+import com.example.legion_events.view.AdminRatingsScreen
 import com.example.legion_events.view.AdminProfilesScreen
 import com.example.legion_events.data.AdminImageRepository
 import com.example.legion_events.data.AdminLogRepository
+import com.example.legion_events.data.AdminRatingRepository
 import com.example.legion_events.data.AdminRepository
 import com.example.legion_events.data.FirebaseAdminImageRepository
 import com.example.legion_events.data.FirebaseAdminLogRepository
+import com.example.legion_events.data.FirebaseAdminRatingRepository
 import com.example.legion_events.data.FirebaseAdminRepository
 import kotlinx.coroutines.flow.filterIsInstance
 
@@ -152,10 +160,18 @@ internal fun contactOwnerRoute(id: String): String {
     require(id.isNotBlank() && '/' !in id)
     return "message/new/${Uri.encode(id)}"
 }
-/** S08 entry: list owned offers; campsite/date selection remains a later booking feature. */
+/** S08 entry: list owned offers and open winner campsite/date selection. */
 internal const val BOOKING_OFFER_ROUTE = "booking_offer"
 /** One owned offer, opened by the list or a winning notification. */
 internal const val BOOKING_OFFER_DETAILS_ROUTE = "booking_offer/{offerId}"
+/** Winner selection receives only its offer ID; repositories derive ownership and lottery details. */
+internal const val BOOKING_FLOW_PATTERN = "booking_flow/{offerId}"
+
+/** Encodes one offer ID without passing selected dates, policies, or ownership in a route. */
+internal fun bookingFlowRoute(offerId: String): String {
+    require(offerId.isNotBlank() && '/' !in offerId) { "A single offer document ID is required." }
+    return "booking_flow/${Uri.encode(offerId)}"
+}
 
 /**
  * Builds the shared destination for a winning offer using only its document ID.
@@ -230,6 +246,8 @@ internal const val ADMIN_DASHBOARD_ROUTE = "admin"
 internal const val ADMIN_PROFILES_ROUTE = "admin/profiles"
 /** S19 campsite details for one campsite; only its document ID is saved in the navigation arguments. */
 internal const val ADMIN_CAMPSITE_PATTERN = "admin/campsite/{campsiteId}"
+/** S19 Ratings tab: every campsite rating. */
+internal const val ADMIN_RATINGS_ROUTE = "admin/ratings"
 /** S19 Images tab: every uploaded image. */
 internal const val ADMIN_IMAGES_ROUTE = "admin/images"
 /** S20: admin logs. */
@@ -273,6 +291,7 @@ private val ADMIN_TABS = listOf(
     Tab(ADMIN_DASHBOARD_ROUTE, "Campsites", R.drawable.ic_nav_explore),
     Tab(ADMIN_PROFILES_ROUTE, "Profiles", R.drawable.ic_nav_profile),
     Tab(ADMIN_IMAGES_ROUTE, "Images", R.drawable.ic_nav_images),
+    Tab(ADMIN_RATINGS_ROUTE, "Ratings", R.drawable.ic_nav_star),
     Tab(ADMIN_LOGS_ROUTE, "Logs", R.drawable.ic_nav_inbox),
 )
 
@@ -334,7 +353,10 @@ private fun campsiteEditRoute(campsiteId: String?) =
  * @param ratings Loads and saves the entrant's score from a completed stay on S10c.
  * @param images Reads and removes every uploaded image on the S19 Images tab.
  * @param logs Reads every notification and owner-to-entrant message on S20.
+ * @param adminRatings Reads and removes every campsite rating on the S19 Ratings tab.
  * @param messages Supplies private chat, independently of announcements.
+ * @param bookings Supplies offered choices and explicit request submission.
+ * @param bookingRequestsEnabled Enables submission only after the trusted backend is operational.
  */
 @Composable
 fun AppNavigation(
@@ -349,6 +371,7 @@ fun AppNavigation(
     offers: OfferRepository = FirebaseOfferRepository.instance,
     notifications: NotificationRepository = FirebaseNotificationRepository.instance,
     localDrawRevision: Int = 0,
+    localBookingRevision: Int = 0,
     waitlists: WaitlistRepository = FirebaseWaitlistRepository.instance,
     notices: OwnerNoticeRepository = FirebaseOwnerNoticeRepository.instance,
     inboxRecipient: String? = null,
@@ -360,7 +383,10 @@ fun AppNavigation(
     ratings: RatingRepository = FirebaseRatingRepository.instance,
     images: AdminImageRepository = FirebaseAdminImageRepository.instance,
     logs: AdminLogRepository = FirebaseAdminLogRepository.instance,
+    adminRatings: AdminRatingRepository = FirebaseAdminRatingRepository.instance,
     messages: MessageRepository = FirebaseMessageRepository.instance,
+    bookings: BookingRepository = FirebaseBookingRepository.instance,
+    bookingRequestsEnabled: Boolean = BuildConfig.BOOKING_REQUESTS_ENABLED,
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
     val current by navController.currentBackStackEntryAsState()
@@ -378,7 +404,7 @@ fun AppNavigation(
     // Detail screens keep their parent tab selected, including direct links from other screens.
     val entrantTab = when (currentRoute) {
         MESSAGES_ROUTE, CHAT_PATTERN, CONTACT_OWNER_PATTERN -> INBOX_ROUTE
-        BOOKING_OFFER_ROUTE, BOOKING_OFFER_DETAILS_ROUTE -> LOTTERIES_ROUTE
+        BOOKING_OFFER_ROUTE, BOOKING_OFFER_DETAILS_ROUTE, BOOKING_FLOW_PATTERN -> LOTTERIES_ROUTE
         RESERVATION_DETAILS_PATTERN, RESERVATION_CONFIRMATION_PATTERN, RATE_STAY_PATTERN -> BOOKINGS_ROUTE
         else -> currentRoute
     }
@@ -524,8 +550,56 @@ fun AppNavigation(
                         initializer { BookingOfferController(checkNotNull(entry.arguments?.getString("offerId")), offers) }
                     })
                     val information by offer.state.collectAsStateWithLifecycle()
+                    LifecycleResumeEffect(offer) {
+                        offer.retry()
+                        onPauseOrDispose {}
+                    }
                     BookingOfferScreen(information, { navController.popBackStack() }, offer::retry,
-                        offer::requestDecline, offer::confirmDecline, offer::cancelDecline)
+                        offer::requestDecline, offer::confirmDecline, offer::cancelDecline,
+                        onReserve = {
+                            if (information.canReserve) navController.navigate(
+                                bookingFlowRoute(checkNotNull(information.offer).id)) { launchSingleTop = true }
+                        })
+                }
+            }
+            composable(BOOKING_FLOW_PATTERN,
+                arguments = listOf(navArgument("offerId") { type = NavType.StringType })) { entry ->
+                RequireAccount(state, controller) {
+                    val booking: BookingFlowController = viewModel(key = "booking-flow-$userId", factory = viewModelFactory {
+                        initializer { BookingFlowController(checkNotNull(entry.arguments?.getString("offerId")),
+                            checkNotNull(userId), bookings, createSavedStateHandle(), bookingRequestsEnabled) }
+                    })
+                    val information by booking.state.collectAsStateWithLifecycle()
+                    // Open the saved receipt only after processing has actually reserved the nights.
+                    // Replace selection so Back cannot reopen an already accepted booking attempt.
+                    LaunchedEffect(information.result?.id, information.result?.status) {
+                        val confirmed = information.result?.takeIf {
+                            it.status == com.example.legion_events.model.Reservation.STATUS_CONFIRMED
+                        } ?: return@LaunchedEffect
+                        navController.navigate(reservationConfirmationRoute(confirmed.id)) {
+                            popUpTo(BOOKING_FLOW_PATTERN) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
+                    LifecycleResumeEffect(booking) {
+                        booking.startObserving()
+                        onPauseOrDispose { booking.stopObserving() }
+                    }
+                    BookingFlowScreen(information, BookingFlowActions(
+                        onBack = { navController.popBackStack() },
+                        onReload = booking::reload,
+                        onCampsite = booking::selectCampsite,
+                        onCheckIn = booking::selectCheckIn,
+                        onCheckOut = booking::selectCheckOut,
+                        onGuests = booking::selectGuests,
+                        onRules = booking::acceptRules,
+                        onReview = booking::review,
+                        onDismissReview = booking::dismissReview,
+                        onConfirm = booking::confirm,
+                        onRetrySubmission = booking::retrySubmission,
+                        onChooseAgain = booking::chooseAgain,
+                        onViewReservation = { id -> navController.navigate(reservationConfirmationRoute(id)) { launchSingleTop = true } },
+                    ))
                 }
             }
             composable(BOOKINGS_ROUTE) {
@@ -608,7 +682,7 @@ fun AppNavigation(
                             }
                         }
                     }
-                    RateStayScreen(rating, { navController.popBackStack() }, rate::retry, rate::selectScore, rate::submit)
+                    RateStayScreen(rating, { navController.popBackStack() }, rate::retry, rate::selectScore, rate::submit, rate::setReview)
                 }
             }
             composable(PROFILE_ROUTE) {
@@ -874,7 +948,7 @@ fun AppNavigation(
                     })
                     val bookingState by bookings.state.collectAsStateWithLifecycle()
                     // Reload on every return so campsites added in S13 and new bookings appear.
-                    LifecycleResumeEffect(bookings) {
+                    LifecycleResumeEffect(bookings, localBookingRevision) {
                         bookings.refresh()
                         onPauseOrDispose {}
                     }
@@ -885,7 +959,6 @@ fun AppNavigation(
                         onMonth = bookings::showMonth,
                         onView = bookings::viewBooking,
                         onCloseView = bookings::closeBooking,
-                        onAccept = bookings::accept,
                         onReject = bookings::requestReject,
                         onReason = bookings::setRejectReason,
                         onConfirmReject = bookings::confirmReject,
@@ -941,6 +1014,20 @@ fun AppNavigation(
                     val imageState by gallery.state.collectAsStateWithLifecycle()
                     AdminImagesScreen(imageState, { navController.popBackStack() }, gallery::refresh,
                         gallery::requestRemove, gallery::confirmRemove, gallery::cancelRemove)
+                }
+            }
+            composable(ADMIN_RATINGS_ROUTE) {
+                RequireAccount(state, controller) {
+                    val moderation: AdminRatingsController = viewModel(factory = viewModelFactory {
+                        initializer { AdminRatingsController(adminRatings, admin) }
+                    })
+                    LifecycleResumeEffect(moderation) {
+                        moderation.refresh()
+                        onPauseOrDispose { }
+                    }
+                    val ratingState by moderation.state.collectAsStateWithLifecycle()
+                    AdminRatingsScreen(ratingState, { navController.popBackStack() }, moderation::refresh,
+                        moderation::requestRemove, moderation::confirmRemove, moderation::cancelRemove)
                 }
             }
             composable(ADMIN_LOGS_ROUTE) {
