@@ -120,6 +120,18 @@ S14's QR code holds `legionevents://campsite/{campsiteId}`. Use `CampsiteQr.deco
 in the S05 scanner to read the ID, then open S04. Download saves the code as a PNG;
 Share sends it through the Android share sheet using the app's `FileProvider`.
 
+### Shared lotteries (US 02.04.08)
+
+The lottery form (`LotteryEditController`) lists other owners' active campsites under
+"Other owners' campsites". Checking one saves it in `invitedCampsiteIds`; it is offered only
+after its owner accepts. The owner Lotteries tab (`OwnerLotteriesController`) shows those
+invitations with Accept and Decline, plus lotteries hosted by someone else marked "Shared".
+Accepting adds the campsite to `campsiteIds` and the owner to `ownerIds` in one transaction,
+and is possible only before entrants join. S16 shows a shared lottery read-only to co-owners:
+only the host edits it, ends registration, and draws. Winners can book any offered campsite;
+the reservation belongs to that campsite's owner, whose app confirms it while open. The
+rules and fields are described in [SCHEMA.md](SCHEMA.md#shared-lotteries-us-020408).
+
 ## Booking offers
 
 `FirebaseOfferRepository` implements `OfferRepository` for the signed-in entrant's
