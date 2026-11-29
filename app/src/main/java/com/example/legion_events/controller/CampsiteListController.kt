@@ -3,7 +3,7 @@
  *
  * Purpose: Searches and filters active campsites for S02/S03 (US 01.01.01, 01.01.03, 01.01.04).
  * Role: Controller in MVC; HomeScreen renders its state and CampsiteRepository streams the listings.
- * Outstanding issues: The location filter (US 01.01.02) is a later part; the date filter checks offered nights, not bookings.
+ * Outstanding issues: The date filter checks the owner's offered nights, not nights already booked.
  */
 package com.example.legion_events.controller
 
@@ -30,8 +30,8 @@ enum class CampsiteFilter { ALL, GROUPS, BUDGET }
  * @property query Search words entered by the user.
  * @property filter Selected guest-capacity or price filter.
  * @property availableAt Only show campsites offering this `YYYY-MM-DD` night, or null for any date.
- * @property guestsMoreThan Only show campsites whose capacity is strictly greater than this, or null.
- * @property guestsLessThan Only show campsites whose capacity is strictly less than this, or null.
+ * @property location Only show campsites whose location contains these words; empty for any location.
+ * @property guests Only show campsites that fit at least this many guests, or null for any size.
  * @property loading Whether the initial result is pending.
  * @property error Request failure message, or null.
  */
@@ -40,14 +40,15 @@ data class CampsiteListState(
     val query: String = "",
     val filter: CampsiteFilter = CampsiteFilter.ALL,
     val availableAt: String? = null,
-    val guestsMoreThan: Int? = null,
-    val guestsLessThan: Int? = null,
+    val location: String = "",
+    val guests: Int? = null,
     val loading: Boolean = true,
     val error: String? = null,
 ) {
-    /** Listings matching every search word, the selected filter, and each set date or guest filter. Prices are in cents. */
+    /** Listings matching every search word, the selected filter, and each set location, date, or guest filter (US 01.01.02). Prices are in cents. */
     val visible: List<Campsite> get() {
         val words = normalized(query).split(Regex("\\s+")).filter(String::isNotBlank)
+        val place = normalized(location).split(Regex("\\s+")).filter(String::isNotBlank)
         return campsites.filter { site ->
             val text = normalized(listOf(site.name, site.locationName, site.description,
                 site.amenities.joinToString(" "), site.tags.joinToString(" ")).joinToString(" "))
@@ -56,8 +57,8 @@ data class CampsiteListState(
                 CampsiteFilter.GROUPS -> site.maxGuests >= 4
                 CampsiteFilter.BUDGET -> site.pricePerNight <= 10_000
             } && (availableAt == null || campsiteAvailableAt(site, availableAt))
-                && (guestsMoreThan == null || campsiteGuestMoreThan(site, guestsMoreThan))
-                && (guestsLessThan == null || campsiteGuestLessThan(site, guestsLessThan))
+                && place.all { it in normalized(site.locationName) }
+                && (guests == null || campsiteFits(site, guests))
         }
     }
 }
@@ -70,20 +71,12 @@ data class CampsiteListState(
 fun campsiteAvailableAt(campsite: Campsite, date: String): Boolean = date in campsite.availableNights
 
 /**
- * Returns whether a campsite's capacity is strictly greater than a guest count.
+ * Returns whether a campsite can hold a group.
  * @param campsite The listing; its [Campsite.maxGuests] is compared.
- * @param guests The guest count to compare against.
- * @return True if `maxGuests > guests`.
+ * @param guests The group size.
+ * @return True if `maxGuests >= guests`, so a site for exactly that many guests is included.
  */
-fun campsiteGuestMoreThan(campsite: Campsite, guests: Int): Boolean = campsite.maxGuests > guests
-
-/**
- * Returns whether a campsite's capacity is strictly less than a guest count.
- * @param campsite The listing; its [Campsite.maxGuests] is compared.
- * @param guests The guest count to compare against.
- * @return True if `maxGuests < guests`.
- */
-fun campsiteGuestLessThan(campsite: Campsite, guests: Int): Boolean = campsite.maxGuests < guests
+fun campsiteFits(campsite: Campsite, guests: Int): Boolean = campsite.maxGuests >= guests
 
 /** Removes case and accent differences when matching search words. */
 private fun normalized(value: String): String = Normalizer.normalize(value, Normalizer.Form.NFD)
@@ -104,8 +97,8 @@ class CampsiteListController(
         filter = runCatching { CampsiteFilter.valueOf(savedState["filter"] ?: "ALL") }
             .getOrDefault(CampsiteFilter.ALL),
         availableAt = savedState.get<String>("availableAt")?.takeIf(::isNightKey),
-        guestsMoreThan = savedState.get<Int>("guestsMoreThan")?.takeIf { it >= 0 },
-        guestsLessThan = savedState.get<Int>("guestsLessThan")?.takeIf { it >= 0 },
+        location = savedState["location"] ?: "",
+        guests = savedState.get<Int>("guests")?.takeIf { it >= 1 },
     ))
     /** Read-only state for the screen. */
     val state = mutableState.asStateFlow()
@@ -151,23 +144,22 @@ class CampsiteListController(
     }
 
     /**
-     * Shows only campsites whose capacity is strictly greater than a guest count, and saves it.
-     * @param guests A count of zero or more, or null to turn the filter off.
+     * Shows only campsites whose location contains these words, and saves them.
+     * @param location Words such as "Banff" or "Jasper"; empty for any location.
      */
-    fun setGuestsMoreThan(guests: Int?) {
-        require(guests == null || guests >= 0) { "Use zero or more guests." }
-        savedState["guestsMoreThan"] = guests
-        mutableState.value = state.value.copy(guestsMoreThan = guests)
+    fun setLocation(location: String) {
+        savedState["location"] = location
+        mutableState.value = state.value.copy(location = location)
     }
 
     /**
-     * Shows only campsites whose capacity is strictly less than a guest count, and saves it.
-     * @param guests A count of zero or more, or null to turn the filter off.
+     * Shows only campsites that fit at least this many guests, and saves the count.
+     * @param guests A group size of one or more, or null for any size.
      */
-    fun setGuestsLessThan(guests: Int?) {
-        require(guests == null || guests >= 0) { "Use zero or more guests." }
-        savedState["guestsLessThan"] = guests
-        mutableState.value = state.value.copy(guestsLessThan = guests)
+    fun setGuests(guests: Int?) {
+        require(guests == null || guests >= 1) { "Use one or more guests." }
+        savedState["guests"] = guests
+        mutableState.value = state.value.copy(guests = guests)
     }
 
     /** Reloads listings after a failure, keeping only one active listener. */

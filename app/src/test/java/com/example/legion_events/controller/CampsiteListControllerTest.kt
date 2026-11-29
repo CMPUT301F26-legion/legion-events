@@ -64,39 +64,41 @@ class CampsiteListControllerTest {
         assertFalse(controller.state.value.loading)
     }
 
-    @Test fun dateAndGuestFiltersNarrowTheVisibleListingsTogether() {
+    /** Location, date, and group size narrow the visible listings together (US 01.01.02). */
+    @Test fun locationDateAndGuestFiltersNarrowTheVisibleListingsTogether() {
         val nights = listOf(sites[0].copy(availableNights = listOf("2026-12-04")), sites[1], sites[2].copy(availableNights = listOf("2026-12-04")))
         assertEquals(listOf("pine", "meadow"), CampsiteListState(nights, availableAt = "2026-12-04").visible.map { it.id })
-        assertEquals(listOf("pine"), CampsiteListState(nights, guestsMoreThan = 4).visible.map { it.id })
-        assertEquals(listOf("spruce"), CampsiteListState(nights, guestsLessThan = 4).visible.map { it.id })
-        assertEquals(listOf("meadow"), CampsiteListState(nights, availableAt = "2026-12-04", guestsMoreThan = 3, guestsLessThan = 5).visible.map { it.id })
-        assertEquals(listOf("meadow"), CampsiteListState(nights, "banff", availableAt = "2026-12-04", guestsLessThan = 6).visible.map { it.id })
+        assertEquals(listOf("pine", "meadow"), CampsiteListState(nights, location = "banff").visible.map { it.id })
+        assertEquals(listOf("spruce"), CampsiteListState(nights, location = "JASPER").visible.map { it.id })
+        assertEquals(listOf("pine", "meadow"), CampsiteListState(nights, guests = 4).visible.map { it.id })
+        assertEquals(listOf("pine"), CampsiteListState(nights, location = "Banff", availableAt = "2026-12-04", guests = 5).visible.map { it.id })
+        assertEquals(emptyList<String>(), CampsiteListState(nights, location = "Jasper", guests = 3).visible.map { it.id })
     }
 
-    @Test fun dateAndGuestFiltersAreSavedRestoredAndValidated() = runTest(dispatcher) {
+    /** Location and group size are saved, restored, and validated. */
+    @Test fun locationDateAndGuestFiltersAreSavedRestoredAndValidated() = runTest(dispatcher) {
         val repository = object : CampsiteRepository { override fun observeCampsites() = flowOf(sites) }
-        val saved = SavedStateHandle(mapOf("availableAt" to "2026-12-04", "guestsMoreThan" to 2, "guestsLessThan" to -1))
+        val saved = SavedStateHandle(mapOf("availableAt" to "2026-12-04", "location" to "Banff", "guests" to 0))
         val controller = controller(repository, saved)
         runCurrent()
         assertEquals("2026-12-04", controller.state.value.availableAt)
-        assertEquals(2, controller.state.value.guestsMoreThan)
-        assertNull(controller.state.value.guestsLessThan)
-        controller.setAvailableAt(null); controller.setGuestsMoreThan(null); controller.setGuestsLessThan(5)
-        assertNull(saved.get<String>("availableAt")); assertNull(saved.get<Int>("guestsMoreThan"))
-        assertEquals(5, saved.get<Int>("guestsLessThan"))
+        assertEquals("Banff", controller.state.value.location)
+        assertNull(controller.state.value.guests)
+        controller.setAvailableAt(null); controller.setLocation("Jasper"); controller.setGuests(5)
+        assertNull(saved.get<String>("availableAt"))
+        assertEquals("Jasper", saved.get<String>("location"))
+        assertEquals(5, saved.get<Int>("guests"))
         assertThrows(IllegalArgumentException::class.java) { controller.setAvailableAt("2026-13-01") }
-        assertThrows(IllegalArgumentException::class.java) { controller.setGuestsMoreThan(-1) }
-        assertEquals(5, controller.state.value.guestsLessThan)
+        assertThrows(IllegalArgumentException::class.java) { controller.setGuests(0) }
+        assertEquals(5, controller.state.value.guests)
     }
 
-    @Test fun guestComparisonsAreStrictAgainstMaxGuests() {
+    /** A site for exactly N guests fits a group of N. */
+    @Test fun aCampsiteFitsGroupsUpToItsCapacity() {
         val meadow = sites.single { it.id == "meadow" }   // maxGuests = 4
-        assertTrue(campsiteGuestMoreThan(meadow, 3))
-        assertFalse(campsiteGuestMoreThan(meadow, 4))
-        assertFalse(campsiteGuestMoreThan(meadow, 5))
-        assertTrue(campsiteGuestLessThan(meadow, 5))
-        assertFalse(campsiteGuestLessThan(meadow, 4))
-        assertFalse(campsiteGuestLessThan(meadow, 3))
+        assertTrue(campsiteFits(meadow, 3))
+        assertTrue(campsiteFits(meadow, 4))
+        assertFalse(campsiteFits(meadow, 5))
     }
 
     @Test fun filterByDateChecksTheLoadedCampsitesOfferedNights() = runTest(dispatcher) {

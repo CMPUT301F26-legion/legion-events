@@ -3,7 +3,7 @@
  *
  * Purpose: S02/S03: campsite search with guest and price filters, and the QR scan entry (US 01.01.01, 01.01.03, 01.01.04).
  * Role: View in MVC; renders CampsiteListState.
- * Outstanding issues: The location filter (US 01.01.02) is a later part; the date filter checks offered nights, not bookings.
+ * Outstanding issues: The date filter checks the owner's offered nights, not nights already booked.
  */
 package com.example.legion_events.view
 
@@ -49,8 +49,8 @@ import java.util.TimeZone
  * @param onRetry Reloads listings after a failed request.
  * @param onScanQr Opens the campsite QR scanner from the search field.
  * @param onAvailableAt Sets the `YYYY-MM-DD` night campsites must offer, or null for any date.
- * @param onGuestsMoreThan Sets the guest count capacity must exceed, or null to turn it off.
- * @param onGuestsLessThan Sets the guest count capacity must be below, or null to turn it off.
+ * @param onLocation Sets the location words campsites must match; empty for any location.
+ * @param onGuests Sets the group size campsites must fit, or null for any size.
  * @param onCampsiteClick Opens a campsite using its document ID.
  */
 @Composable
@@ -61,8 +61,8 @@ fun HomeScreen(
     onRetry: () -> Unit,
     onScanQr: () -> Unit,
     onAvailableAt: (String?) -> Unit = {},
-    onGuestsMoreThan: (Int?) -> Unit = {},
-    onGuestsLessThan: (Int?) -> Unit = {},
+    onLocation: (String) -> Unit = {},
+    onGuests: (Int?) -> Unit = {},
     onCampsiteClick: (String) -> Unit,
 ) {
     val accent = MaterialTheme.colorScheme.primary
@@ -83,8 +83,10 @@ fun HomeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     AvailableAtField(state.availableAt, onAvailableAt)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GuestField("Guests more than", state.guestsMoreThan, onGuestsMoreThan, Modifier.weight(1f))
-                        GuestField("Guests less than", state.guestsLessThan, onGuestsLessThan, Modifier.weight(1f))
+                        OutlinedTextField(value = state.location, onValueChange = onLocation, label = { Text("Location") },
+                            placeholder = { Text("Any") }, singleLine = true, shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f))
+                        GuestField("Guests", state.guests, onGuests, Modifier.weight(1f))
                     }
                 }
             }
@@ -131,7 +133,7 @@ fun HomeScreen(
                         if (state.campsites.isEmpty()) onRetry()
                         else {
                             onSearch(""); onFilter(CampsiteFilter.ALL)
-                            onAvailableAt(null); onGuestsMoreThan(null); onGuestsLessThan(null)
+                            onAvailableAt(null); onLocation(""); onGuests(null)
                         }
                     }) { Text(if (state.campsites.isEmpty()) "Refresh" else "Clear search and filters", color = accent) }
                 }
@@ -179,7 +181,7 @@ private fun AvailableAtField(date: String?, onPick: (String?) -> Unit) {
 }
 
 /**
- * A number-only guest count field; empty turns that filter off.
+ * A number-only group size field; empty or 0 turns that filter off.
  * @param label The field label.
  * @param guests The current count, or null when off.
  * @param onChange Called with the new count, or null when the field is emptied.
@@ -188,7 +190,7 @@ private fun AvailableAtField(date: String?, onPick: (String?) -> Unit) {
 private fun GuestField(label: String, guests: Int?, onChange: (Int?) -> Unit, modifier: Modifier = Modifier) {
     OutlinedTextField(
         value = guests?.toString().orEmpty(),
-        onValueChange = { text -> text.filter(Char::isDigit).take(3).let { onChange(it.toIntOrNull()) } },
+        onValueChange = { text -> text.filter(Char::isDigit).take(3).let { onChange(it.toIntOrNull()?.takeIf { n -> n >= 1 }) } },
         label = { Text(label) }, placeholder = { Text("Any") }, singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
         shape = RoundedCornerShape(12.dp), modifier = modifier,
