@@ -169,7 +169,9 @@ class AdminProfilesController(private val admin: AdminRepository) : ViewModel() 
         val current = state.value
         val row = current.rows.firstOrNull { it.profile.uid == userId } ?: return
         if (current.removing || row.admin || row.profile.disabled) return
-        mutableState.value = current.copy(confirming = PendingRemoval(userId, displayName(row.profile), withCampsites),
+        // A profile with active campsites is always removed as an owner, so its listings never outlive it.
+        val owner = withCampsites || row.activeCampsites > 0
+        mutableState.value = current.copy(confirming = PendingRemoval(userId, displayName(row.profile), owner),
             result = null, actionError = null)
     }
 }

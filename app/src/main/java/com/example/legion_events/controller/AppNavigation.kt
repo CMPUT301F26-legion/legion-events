@@ -80,7 +80,6 @@ import com.example.legion_events.view.ChatScreen
 import com.example.legion_events.view.MessagesScreen
 import com.example.legion_events.data.MessageRepository
 import com.example.legion_events.data.FirebaseMessageRepository
-import com.example.legion_events.data.loadRelatedUsers
 import com.example.legion_events.data.encodePhoto
 import com.example.legion_events.view.WelcomeScreen
 import com.example.legion_events.view.BookingOfferScreen
@@ -937,14 +936,12 @@ fun AppNavigation(
             }
             composable(MESSAGES_ROUTE) {
                 RequireAccount(state, controller) {
-                    val list: MessagesController = viewModel(key = "messages-$userId", factory = viewModelFactory {
-                        initializer { MessagesController(messages) { loadRelatedUsers(checkNotNull(userId), messages, owners, ownerReservations) } }
-                    })
+                    val list: MessagesController = viewModel(factory = viewModelFactory { initializer { MessagesController(messages) } })
                     val threads by list.state.collectAsStateWithLifecycle()
                     LifecycleResumeEffect(list) { list.resume(); onPauseOrDispose { list.pause() } }
-                    val openChat = { id: String -> navController.navigate(chatRoute(id)) { launchSingleTop = true } }
-                    MessagesScreen(threads, { navController.popBackStack() }, list::resume, onConversation = openChat,
-                        onStartChat = { user -> list.startPeerChat(user, openChat) })
+                    MessagesScreen(threads, { navController.popBackStack() }, list::resume) { id ->
+                        navController.navigate(chatRoute(id)) { launchSingleTop = true }
+                    }
                 }
             }
             composable(CHAT_PATTERN, arguments = listOf(navArgument("conversationId") { type = NavType.StringType })) { entry ->
@@ -970,7 +967,8 @@ fun AppNavigation(
             composable(OWNER_RESERVATIONS_ROUTE) {
                 RequireAccount(state, controller) {
                     val bookings: OwnerReservationsController = viewModel(factory = viewModelFactory {
-                        initializer { OwnerReservationsController(owners::getMyCampsites, ownerReservations, createSavedStateHandle()) }
+                        initializer { OwnerReservationsController(owners::getMyCampsites, ownerReservations, createSavedStateHandle(),
+                            startChat = messages::startOwnerConversation) }
                     })
                     val bookingState by bookings.state.collectAsStateWithLifecycle()
                     // Reload on every return so campsites added in S13 and new bookings appear.
@@ -989,7 +987,13 @@ fun AppNavigation(
                         onReason = bookings::setRejectReason,
                         onConfirmReject = bookings::confirmReject,
                         onCancelReject = bookings::cancelReject,
+                        onMessage = bookings::message,
                     ))
+                    LaunchedEffect(bookingState.chatId) {
+                        val chat = bookingState.chatId ?: return@LaunchedEffect
+                        bookings.chatOpened()
+                        navController.navigate(chatRoute(chat)) { launchSingleTop = true }
+                    }
                 }
             }
             composable(ADMIN_DASHBOARD_ROUTE) {

@@ -32,7 +32,10 @@ import com.example.legion_events.model.CancellationNotification
 import com.example.legion_events.model.ReservationConfirmedNotification
 import java.text.DateFormat
 
-/** Shows loading, retry, empty, or populated inbox state with optional push permission and offer actions. */
+/**
+ * Shows loading, retry, empty, or populated inbox state with optional push permission and offer actions.
+ * The permission button asks Android once; opting out of notices is the Profile switch (US 01.10.01).
+ */
 @Composable
 fun InboxScreen(
     state: InboxState,
@@ -53,7 +56,7 @@ fun InboxScreen(
             OutlinedButton(onClick = onMessages) { Text("Messages") }
         }
         if (onEnablePush != null) {
-            item { OutlinedButton(onClick = onEnablePush) { Text("Allow push notifications") } }
+            item { OutlinedButton(onClick = onEnablePush) { Text("Turn on Android notifications") } }
         }
         when (state) {
             InboxState.Loading -> item { CircularProgressIndicator() }

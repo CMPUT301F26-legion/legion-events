@@ -2,7 +2,8 @@
  * OwnerReservationsScreen.kt
  *
  * Purpose: S17 owner reservations: campsite dropdown, booked-night calendar, Active, Past, and
- *   Cancelled lists, booking details, and rejection (US 02.06.01, 02.07.01 to 02.07.03, 02.08.01).
+ *   Cancelled lists, booking details, rejection, and messaging the entrant (US 02.06.01, 02.07.01 to
+ *   02.07.03, 02.08.01, 02.12.01).
  * Role: View in MVC; renders OwnerReservationsState and forwards input to OwnerReservationsController.
  * Outstanding issues: None.
  */
@@ -14,6 +15,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -81,6 +84,7 @@ import java.util.TimeZone
  * @property onReason Updates the rejection reason.
  * @property onConfirmReject Rejects the booking.
  * @property onCancelReject Closes the rejection dialog.
+ * @property onMessage Opens the private chat with a booking's entrant.
  */
 data class OwnerReservationsActions(
     val onRefresh: () -> Unit = {},
@@ -93,6 +97,7 @@ data class OwnerReservationsActions(
     val onReason: (String) -> Unit = {},
     val onConfirmReject: () -> Unit = {},
     val onCancelReject: () -> Unit = {},
+    val onMessage: (Reservation) -> Unit = {},
 )
 
 /**
@@ -135,7 +140,7 @@ fun OwnerReservationsScreen(state: OwnerReservationsState, actions: OwnerReserva
                         state.loading -> item { Loading() }
                         entries.isEmpty() -> item { EmptyList(state.selectedTab) }
                         else -> items(entries, key = { it.id }) { entry ->
-                            BookingCard(entry, state.selectedTab == OwnerReservationTab.ACTIVE, actions)
+                            BookingCard(entry, state.selectedTab == OwnerReservationTab.ACTIVE, actions, state.messaging)
                         }
                     }
                 }
@@ -318,10 +323,12 @@ private fun EmptyList(tab: OwnerReservationTab) {
  * One booking with its status, dates, and actions.
  * @param booking The booking.
  * @param canReject Whether to offer cancellation or request rejection before checkout.
- * @param actions Opens the details or opens the rejection dialog.
+ * @param actions Opens the details, the chat, or the rejection dialog.
+ * @param messaging The booking whose chat is opening, so Message is disabled meanwhile.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BookingCard(booking: Reservation, canReject: Boolean, actions: OwnerReservationsActions) {
+private fun BookingCard(booking: Reservation, canReject: Boolean, actions: OwnerReservationsActions, messaging: String?) {
     OutlinedCard(
         modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -339,9 +346,15 @@ private fun BookingCard(booking: Reservation, canReject: Boolean, actions: Owner
                 Text("Cancellation requested", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error)
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Wraps on small screens instead of squeezing the three actions.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.Center) {
                 TextButton(onClick = { actions.onView(booking) }) { Text("View booking") }
-                Spacer(Modifier.weight(1f))
+                // Active bookings are requested or confirmed, which the chat rules require (US 02.12.01).
+                if (canReject) {
+                    TextButton(onClick = { actions.onMessage(booking) }, enabled = messaging == null) {
+                        Text(if (messaging == booking.id) "Opening chat…" else "Message")
+                    }
+                }
                 if (canReject) {
                     OutlinedButton(onClick = { actions.onReject(booking) },
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),

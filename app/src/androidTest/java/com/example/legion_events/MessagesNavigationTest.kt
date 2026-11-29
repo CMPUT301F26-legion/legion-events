@@ -67,34 +67,6 @@ class MessagesNavigationTest {
         }
     }
 
-    @Test fun ownerSeesMessagedPeopleFirstAndUnmessagedEntrantsAfter() {
-        repository.messages.value = listOf(ChatMessage("hi", "thread", "alice", "owner", "Hi owner", false, Timestamp.now(), Timestamp.now()))
-        open(asOwner = true)
-        compose.runOnIdle { navigation.navigate(MESSAGES_ROUTE) }
-        waitFor("People")
-        waitFor("Entrant …bob")
-        val alice = compose.onNodeWithText("Entrant …alice").fetchSemanticsNode().boundsInRoot.top
-        val bob = compose.onNodeWithText("Entrant …bob").fetchSemanticsNode().boundsInRoot.top
-        assertTrue(alice < bob)
-        compose.onNodeWithText("Booked your campsite · not messaged yet").assertIsDisplayed()
-        compose.onNodeWithText("Open").performClick()
-        waitFor("Message")
-        compose.onNodeWithText("Hi owner").assertIsDisplayed()
-    }
-
-    @Test fun tappingAnUnmessagedEntrantStartsAChatWithTheOpeningMessage() {
-        open(asOwner = true)
-        compose.runOnIdle { navigation.navigate(MESSAGES_ROUTE) }
-        waitFor("Entrant …bob")
-        compose.onNodeWithText("Entrant …bob").performClick()
-        waitFor(PEER_START_MESSAGE)
-        compose.onNodeWithText("Send").assertExists()
-        compose.runOnIdle {
-            assertEquals(listOf("bob"), repository.peerStarts)
-            assertEquals(PEER_START_MESSAGE, repository.messages.value.single().text)
-        }
-    }
-
     @Test fun failedSendsKeepTheirIdAcrossRecreationAndRetryDoesNotDuplicateTheMessage() {
         open()
         compose.runOnIdle { navigation.navigate(chatRoute("thread")) }
@@ -144,22 +116,6 @@ class MessagesNavigationTest {
         compose.runOnIdle { assertEquals(2, repository.messages.value.size); assertEquals(2, repository.ids.distinct().size) }
     }
 
-    /** The owner's one campsite, booked by alice (who has messaged) and bob (who has not). */
-    private val owners = object : OwnerCampsiteRepository {
-        override suspend fun getMyCampsites() = if (repository.uid == site.ownerId) listOf(site) else emptyList()
-        override suspend fun getMyCampsite(campsiteId: String) = site.takeIf { repository.uid == it.ownerId && it.id == campsiteId }
-        override suspend fun getMyLotteries() = emptyList<Lottery>()
-        override suspend fun getPhotos(photoIds: List<String>) = emptyList<Photo>()
-        override suspend fun saveCampsite(campsite: Campsite, coverJpegBase64: String?): String = error("Unexpected save")
-    }
-    private val bookings = object : OwnerReservationRepository {
-        override suspend fun getCampsiteReservations(campsiteId: String) = listOf("alice", "bob").mapIndexed { i, entrant ->
-            Reservation("r$i", "lottery", "offer", site.id, entrant, site.ownerId, Timestamp.now(), Timestamp.now(), 1, 5000, true,
-                Reservation.STATUS_CONFIRMED, createdAt = Timestamp(i.toLong(), 0))
-        }
-        override suspend fun rejectReservation(reservationId: String, reason: String?): Unit = error("Unexpected reject")
-    }
-
     /** Starts the shared router with fake profile, campsite, lottery, and private-chat services. */
     private fun open(asOwner: Boolean = false, dark: Boolean = false) {
         repository.uid = if (asOwner) "owner" else "alice"
@@ -189,8 +145,7 @@ class MessagesNavigationTest {
         restoration.setContent {
             navigation = rememberNavController()
             LegioneventsTheme(darkTheme = dark) {
-                AppNavigation(account, navigation, campsites = campsites, details = details, profiles = profiles, waitlists = waitlists,
-                    messages = repository, owners = owners, ownerReservations = bookings)
+                AppNavigation(account, navigation, campsites = campsites, details = details, profiles = profiles, waitlists = waitlists, messages = repository)
             }
         }
         waitFor("Explore campsites")
@@ -209,10 +164,7 @@ class MessagesNavigationTest {
             messages.value.lastOrNull()?.text ?: "", null, null), "Pine Ridge", uid)
         override fun observeConversations() = messages.map { listOf(summary()) }
         override suspend fun startConversation(campsiteId: String): String { starts++; assertEquals(site.id, campsiteId); return "thread" }
-        val peerStarts = mutableListOf<String>()
-        override suspend fun startPeerToPeerConversation(otherUserId: String): String { peerStarts += otherUserId; return "thread" }
         override suspend fun getConversation(conversationId: String) = summary().takeIf { available }
-        override suspend fun getPastContacts(userId: String) = pastContacts(listOf(summary().conversation), userId)
         override fun observeMessages(conversationId: String) = messages.onStart { listeners++ }.onCompletion { listeners-- }
         override suspend fun send(conversationId: String, messageId: String, text: String) {
             sends++; ids += messageId

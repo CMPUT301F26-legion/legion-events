@@ -19,13 +19,16 @@ enum class TextSize(val scale: Float, val label: String) {
 }
 
 /**
- * A button and control size choice. It scales buttons, fields, icons, and spacing, but not text.
+ * A button and control size choice, for people who find small targets hard to tap. It makes buttons,
+ * switches, fields, icons, and spacing bigger and raises the minimum tap area, but keeps text the same
+ * size, so it is clearly different from [TextSize]. Applied by `accessibleDensity` and LegioneventsTheme.
  * @property scale Multiplier for every dp size in the app.
+ * @property minTouchTargetDp Smallest tap area of any control, in dp before [scale]; Material's default is 48.
  * @property label Name shown on S11b.
  */
-enum class ControlSize(val scale: Float, val label: String) {
-    NORMAL(1f, "Normal"),
-    LARGE(1.15f, "Large"),
+enum class ControlSize(val scale: Float, val minTouchTargetDp: Int, val label: String) {
+    NORMAL(1f, 48, "Normal"),
+    LARGE(1.3f, 56, "Large"),
 }
 
 /**

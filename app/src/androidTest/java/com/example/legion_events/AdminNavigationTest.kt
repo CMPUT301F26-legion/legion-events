@@ -10,6 +10,7 @@ package com.example.legion_events
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -110,6 +111,9 @@ class AdminNavigationTest {
         waitFor("Jane Doe")
         compose.onNodeWithText("Owner").assertIsDisplayed()
         compose.onNodeWithText("Admin").assertIsDisplayed()
+        // Jane owns campsites, so she only gets Remove owner; Jill only gets Remove profile.
+        compose.onAllNodesWithText("Remove owner").assertCountEquals(1)
+        compose.onAllNodesWithText("Remove profile").assertCountEquals(1)
 
         compose.onNodeWithText("Remove owner").performClick()
         waitFor("Remove Jane Doe as an owner?")
