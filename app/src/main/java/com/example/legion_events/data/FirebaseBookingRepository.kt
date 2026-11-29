@@ -60,10 +60,11 @@ class FirebaseBookingRepository(
                 throw error
             }
             checkAccount(uid)
-            if (!document.exists() || document.get("active") != true || document.get("ownerId") != lottery.ownerId) {
+            // A shared lottery (US 02.04.08) offers campsites from any of its owners.
+            if (!document.exists() || document.get("active") != true || document.get("ownerId") !in lottery.ownerIds) {
                 return@mapNotNull null
             }
-            val campsite = document.toBookingCampsite(lottery.ownerId)
+            val campsite = document.toBookingCampsite(lottery.ownerIds)
             val locks = firestore.collection("bookedNights").whereEqualTo("campsiteId", id).get(Source.SERVER).await()
             checkAccount(uid)
             val nights = locks.documents.map { lock ->
@@ -128,7 +129,7 @@ class FirebaseBookingRepository(
             check(BookingOptions(offer, lottery, emptyList()).canAccept(now())) { "This offer cannot currently be accepted." }
             check(request.campsiteId in offer.campsiteIds) { "This campsite is not included in your offer." }
             val campsite = transaction.get(firestore.collection("campsites").document(request.campsiteId))
-                .toBookingCampsite(lottery.ownerId)
+                .toBookingCampsite(lottery.ownerIds)
             request.validateFor(campsite)
             val nights = bookingNightKeys(request.startDate, request.endDate)
             check(nights.all { it in campsite.availableNights }) { "Choose consecutive owner-listed nights." }
@@ -136,7 +137,8 @@ class FirebaseBookingRepository(
             checkAccount(uid)
             transaction.set(requestRef, mapOf(
                 "lotteryId" to lottery.id, "offerId" to offer.id, "campsiteId" to campsite.id,
-                "userId" to uid, "ownerId" to lottery.ownerId,
+                // The booked campsite's owner confirms and manages the reservation.
+                "userId" to uid, "ownerId" to campsite.ownerId,
                 "startDate" to request.startDate, "endDate" to request.endDate,
                 "guestCount" to request.guestCount, "totalPrice" to request.totalPrice,
                 "rulesAccepted" to true, "status" to Reservation.STATUS_REQUESTED,
@@ -185,8 +187,8 @@ class FirebaseBookingRepository(
     }
 
     /** Loads required booking fields strictly; display-only defaults must not authorize a request. */
-    private fun DocumentSnapshot.toBookingCampsite(ownerId: String): Campsite {
-        check(exists() && get("active") == true && get("ownerId") == ownerId) { "This campsite is unavailable." }
+    private fun DocumentSnapshot.toBookingCampsite(ownerIds: List<String>): Campsite {
+        check(exists() && get("active") == true && get("ownerId") in ownerIds) { "This campsite is unavailable." }
         check(get("maxGuests") is Long && getLong("maxGuests") in 1L..100L &&
             get("pricePerNight") is Long && getLong("pricePerNight") in 0L..10_000_000L &&
             get("cancellationPolicy") is String &&

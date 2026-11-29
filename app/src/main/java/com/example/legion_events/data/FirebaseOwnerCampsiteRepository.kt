@@ -41,10 +41,23 @@ class FirebaseOwnerCampsiteRepository(
         return if (document.exists() && document.getString("ownerId") == ownerId()) document.toOwnedCampsite() else null
     }
 
-    /** Lists the owner's lotteries, skipping documents with missing required fields. */
-    override suspend fun getMyLotteries(): List<Lottery> =
-        firestore.collection("lotteries").whereEqualTo("ownerId", ownerId()).get().await()
-            .documents.mapNotNull { document -> runCatching { document.toLottery() }.getOrNull() }
+    /**
+     * Lists lotteries the owner hosts or co-owns, skipping documents with missing required fields.
+     * Legacy lotteries have no `ownerIds`, so hosted ones are also read by `ownerId`.
+     */
+    override suspend fun getMyLotteries(): List<Lottery> = coroutineScope {
+        val lotteries = firestore.collection("lotteries")
+        val hosted = async { lotteries.whereEqualTo("ownerId", ownerId()).get().await().documents }
+        val shared = async { lotteries.whereArrayContains("ownerIds", ownerId()).get().await().documents }
+        (hosted.await() + shared.await()).distinctBy { it.id }
+            .mapNotNull { document -> runCatching { document.toLottery() }.getOrNull() }
+    }
+
+    /** Lists active campsites owned by someone else; search already exposes these to every user. */
+    override suspend fun getInvitableCampsites(): List<Campsite> =
+        firestore.collection("campsites").whereEqualTo("active", true).get().await()
+            .documents.filter { it.getString("ownerId") != ownerId() }
+            .mapNotNull { runCatching { it.toOwnedCampsite() }.getOrNull() }.sortedBy { it.name.lowercase() }
 
     /** Reads each photo in parallel; there is at most one cover per campsite. */
     override suspend fun getPhotos(photoIds: List<String>): List<Photo> = coroutineScope {

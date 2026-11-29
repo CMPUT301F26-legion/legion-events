@@ -40,6 +40,11 @@ class FirebaseBookingRepositoryTest {
         "maxGuests" to 4L, "pricePerNight" to 1500L, "rules" to "Quiet hours", "cancellationPolicy" to "No refunds",
         "availableNights" to bookingNightKeys(start, end))
 
+    private val lotteryFields get() = mapOf("ownerId" to "owner", "campsiteIds" to listOf("pine"),
+        "registrationStartAt" to Timestamp(1, 0), "registrationEndAt" to Timestamp(2, 0),
+        "bookingStartAt" to Timestamp(at.seconds - 1, 0), "bookingEndAt" to deadline,
+        "winnerCount" to 1L, "winnersDrawn" to true)
+
     @Before fun setup() {
         `when`(auth.currentUser).thenReturn(user)
         `when`(user.uid).thenReturn("entrant")
@@ -57,10 +62,7 @@ class FirebaseBookingRepositoryTest {
             `when`(transaction.get(ref)).thenAnswer { documents.getValue(path) }
         }
         documents["offers/draw_entrant"] = document("draw_entrant", offerFields)
-        documents["lotteries/draw"] = document("draw", mapOf("ownerId" to "owner", "campsiteIds" to listOf("pine"),
-            "registrationStartAt" to Timestamp(1, 0), "registrationEndAt" to Timestamp(2, 0),
-            "bookingStartAt" to Timestamp(at.seconds - 1, 0), "bookingEndAt" to deadline,
-            "winnerCount" to 1L, "winnersDrawn" to true))
+        documents["lotteries/draw"] = document("draw", lotteryFields)
         documents["campsites/pine"] = document("pine", campFields)
         val uidQuery = mock(Query::class.java)
         `when`(collections.getValue("reservations").whereEqualTo("userId", "entrant")).thenReturn(uidQuery)
@@ -108,6 +110,14 @@ class FirebaseBookingRepositoryTest {
             "respondedAt" to FieldValue.serverTimestamp(), "updatedAt" to FieldValue.serverTimestamp()))
         verify(firestore, never()).collection("notifications")
         verify(firestore, never()).collection("bookedNights")
+    }
+    @Test fun sharedLotteryBookingsBelongToTheCoOwnerOfTheChosenCampsite() = runTest {
+        documents["campsites/pine"] = document("pine", campFields + mapOf("ownerId" to "co"))
+        assertTrue(repository.getBookingOptions("draw_entrant").campsites.isEmpty())
+        failure<IllegalStateException> { repository.acceptOffer(request) }
+        documents["lotteries/draw"] = document("draw", lotteryFields + mapOf("ownerIds" to listOf("owner", "co")))
+        assertEquals(1, repository.getBookingOptions("draw_entrant").campsites.size)
+        assertEquals("co", repository.acceptOffer(request).ownerId)
     }
     @Test fun unavailableSitesDoNotPreventReadingTheRemainingChoices() = runTest {
         documents["campsites/pine"] = document("pine", campFields + mapOf("active" to false))
