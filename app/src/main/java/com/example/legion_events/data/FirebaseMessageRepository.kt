@@ -46,7 +46,7 @@ class FirebaseMessageRepository(private val auth: FirebaseAuth, private val fire
             if (error != null) { close(error); return@addSnapshotListener }
             try {
                 checkIdentity(uid)
-                trySend(snapshot?.documents.orEmpty().map { it.toConversation(uid) })
+                trySend(snapshot?.documents.orEmpty().toCampsiteThreads(uid))
             } catch (failure: Exception) { close(failure) }
         }
         awaitClose { listener.remove() }
@@ -203,6 +203,13 @@ internal fun conversationKey(campsiteId: String, entrantId: String, ownerId: Str
 private fun validId(id: String) { require(id.isNotBlank() && '/' !in id) { "A single document ID is required." } }
 
 /** Maps membership only after checking that this reader is one of the two distinct participants. */
+/**
+ * Maps the signed-in user's threads, skipping campsite-free ones. Those were peer-to-peer threads from
+ * an earlier version; the rules no longer allow them, and one must not stop the whole list from loading.
+ */
+internal fun List<DocumentSnapshot>.toCampsiteThreads(uid: String): List<Conversation> =
+    filter { it.get("campsiteId") is String }.map { it.toConversation(uid) }
+
 internal fun DocumentSnapshot.toConversation(uid: String): Conversation {
     val entrant = chatString("entrantId")
     val owner = chatString("ownerId")

@@ -181,4 +181,17 @@ class FirebaseMessageRepositoryTest {
         val sdkCode = FirebaseFirestoreException.Code.valueOf(code)
         mock(FirebaseFirestoreException::class.java).also { `when`(it.code).thenReturn(sdkCode) }
     }
+
+    /** A leftover campsite-free thread is skipped instead of failing the whole Messages list. */
+    @Test fun oldPeerThreadsAreSkippedInTheList() {
+        fun thread(id: String, campsite: String?) = mock(DocumentSnapshot::class.java).also { document ->
+            `when`(document.id).thenReturn(id)
+            `when`(document.get("campsiteId")).thenReturn(campsite)
+            `when`(document.get("entrantId")).thenReturn("alice"); `when`(document.get("ownerId")).thenReturn("owner")
+            `when`(document.get("createdAt")).thenReturn(Timestamp(1, 0)); `when`(document.get("updatedAt")).thenReturn(Timestamp(2, 0))
+            `when`(document.get("lastMessage")).thenReturn("")
+        }
+        val documents = listOf(thread("peer", null), thread("camp", "pine"))
+        assertEquals(listOf("camp"), documents.toCampsiteThreads("owner").map { it.id })
+    }
 }
