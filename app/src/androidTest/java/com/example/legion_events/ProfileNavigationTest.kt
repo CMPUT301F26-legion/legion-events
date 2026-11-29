@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -100,6 +101,20 @@ class ProfileNavigationTest {
         open()
         waitFor("Explore campsites")
         compose.onNodeWithText("Start exploring").assertDoesNotExist()
+    }
+
+    /** S11 opens S11b Accessibility settings, and Back returns (WOW-01). */
+    @Test
+    fun profileOpensAccessibilitySettings() {
+        WelcomePreferences(preferences).markWelcomeSeen()
+        open()
+        waitFor("Explore campsites")
+        compose.onNodeWithText("Profile").performClick()
+        waitFor("Alex Morgan")
+        compose.onNodeWithText("Accessibility settings").performScrollTo().performClick()
+        waitFor("Color blind mode")
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitFor("Alex Morgan")
     }
 
     @Test

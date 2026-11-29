@@ -1,13 +1,13 @@
 /*
  * ThemeController.kt
  *
- * Purpose: Holds the app-wide light or dark appearance and text size, and saves changes.
- * Role: Controller in MVC; ThemeToggle changes it and ThemePreferences stores it.
- * Outstanding issues: Button size (WOW accessibility) is a later part.
+ * Purpose: Holds the app-wide light or dark appearance and accessibility settings, and saves changes.
+ * Role: Controller in MVC; ThemeToggle and S11b change it, and ThemePreferences stores it.
+ * Outstanding issues: None.
  */
 package com.example.legion_events.controller
 
-import com.example.legion_events.model.TextSize
+import com.example.legion_events.model.AccessibilitySettings
 import androidx.lifecycle.ViewModel
 import com.example.legion_events.data.ThemePreferences
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,15 +30,15 @@ class ThemeController(private val preferences: ThemePreferences) : ViewModel() {
         mutableDarkTheme.value = enabled
     }
 
-    /** Current text size, changed only by this controller. */
-    private val mutableTextSize = MutableStateFlow(preferences.textSize())
-    /** Read-only text size consumed by the app's root theme. */
-    val textSize = mutableTextSize.asStateFlow()
+    /** Saved accessibility choices, changed only by this controller. */
+    private val mutableAccessibility = MutableStateFlow(preferences.accessibility())
+    /** Read-only accessibility choices consumed by the app's root theme. */
+    val accessibility = mutableAccessibility.asStateFlow()
 
-    /** Resizes all text in the app and remembers the selection for the next launch. */
-    fun setTextSize(size: TextSize) {
-        if (size == textSize.value) return
-        preferences.setTextSize(size)
-        mutableTextSize.value = size
+    /** Applies accessibility choices across the app and remembers them for the next launch. */
+    fun setAccessibility(settings: AccessibilitySettings) {
+        if (settings == accessibility.value) return
+        preferences.setAccessibility(settings)
+        mutableAccessibility.value = settings
     }
 }

@@ -1,21 +1,24 @@
 /*
  * Theme.kt
  *
- * Purpose: The app's Material theme with its light and dark color schemes.
+ * Purpose: The app's Material theme: light, dark, and color blind color schemes, text size, and control size.
  * Role: Shared theme used by every view.
  * Outstanding issues: None.
  */
 package com.example.legion_events.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.graphics.Color
+import com.example.legion_events.model.AccessibilitySettings
 
 /** Shared dark palette; components use the same color roles as light mode. */
 private val DarkColorScheme = darkColorScheme(
@@ -73,26 +76,66 @@ private val LightColorScheme = lightColorScheme(
     outlineVariant = Color(0xFFB8B8B8),
 )
 
+/** Blue in place of green actions, readable with white text (WOW color blind mode). */
+private val AccessibleBlue = Color(0xFF1F5FA8)
+/** Orange in place of red warnings, readable with white text. */
+private val AccessibleOrange = Color(0xFFB45309)
+
+/** Light palette for red-green color blindness: blue actions, orange warnings. */
+private val ColorBlindLightScheme = LightColorScheme.copy(
+    primary = AccessibleBlue, primaryContainer = AccessibleBlue,
+    secondary = AccessibleBlue, secondaryContainer = AccessibleBlue,
+    error = AccessibleOrange, onError = Color.White,
+    errorContainer = Color(0xFFFFDDB8), onErrorContainer = Color(0xFF4A2800),
+)
+
+/** Dark palette for red-green color blindness: blue actions, orange warnings. */
+private val ColorBlindDarkScheme = DarkColorScheme.copy(
+    primary = Color(0xFF8AB8F0), primaryContainer = AccessibleBlue,
+    secondary = Color(0xFF8AB8F0), secondaryContainer = AccessibleBlue, surfaceTint = Color(0xFF8AB8F0),
+    error = Color(0xFFFFB46B), onError = Color(0xFF4A2800),
+    errorContainer = Color(0xFF8A4A00), onErrorContainer = Color(0xFFFFDDB8),
+)
+
 /**
- * Applies one palette and text style to every screen below it.
+ * Returns the palette for one appearance.
+ * @param darkTheme Whether dark mode is selected.
+ * @param colorBlind Whether color blind mode is on.
+ * @return The matching color scheme.
+ */
+fun appColorScheme(darkTheme: Boolean, colorBlind: Boolean): ColorScheme = when {
+    darkTheme && colorBlind -> ColorBlindDarkScheme
+    darkTheme -> DarkColorScheme
+    colorBlind -> ColorBlindLightScheme
+    else -> LightColorScheme
+}
+
+/** The device's own density, kept so nested themes (the S11b preview) scale from it and not from the app's. */
+private val LocalBaseDensity = staticCompositionLocalOf<Density?> { null }
+
+/**
+ * Applies one palette, text size, and control size to every screen below it.
  * Components read MaterialTheme.colorScheme so they adapt without their own mode checks.
  *
+ * Text size multiplies the device's font scale. Control size multiplies density, which enlarges every dp
+ * size (buttons, fields, icons, spacing); the font scale is divided by the same amount so text is unchanged.
+ *
  * @param darkTheme Selected appearance; defaults to the device mode for previews and standalone use.
- * @param textScale Multiplier for all text, from the selected [com.example.legion_events.model.TextSize].
+ * @param accessibility Color blind, text size, and control size choices (WOW-01).
  * @param content App screens and controls that should inherit the theme.
  */
 @Composable
 fun LegioneventsTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    textScale: Float = 1f,
+    accessibility: AccessibilitySettings = AccessibilitySettings(),
     content: @Composable () -> Unit,
 ) {
-    // Scaling fontScale resizes every sp-based text, including Material components' own labels,
-    // and multiplies with the device's font size setting instead of replacing it.
-    val density = LocalDensity.current
-    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * textScale)) {
+    val base = LocalBaseDensity.current ?: LocalDensity.current
+    val control = accessibility.controlSize.scale
+    val density = Density(base.density * control, base.fontScale * accessibility.textSize.scale / control)
+    CompositionLocalProvider(LocalBaseDensity provides base, LocalDensity provides density) {
         MaterialTheme(
-            colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
+            colorScheme = appColorScheme(darkTheme, accessibility.colorBlind),
             typography = Typography,
             content = content,
         )

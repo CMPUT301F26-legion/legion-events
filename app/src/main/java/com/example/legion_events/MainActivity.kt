@@ -123,7 +123,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             val darkTheme by theme.darkTheme.collectAsStateWithLifecycle()
-            val textSize by theme.textSize.collectAsStateWithLifecycle()
+            val accessibility by theme.accessibility.collectAsStateWithLifecycle()
             // Keep system bar icons readable even when the app choice differs from the device mode.
             SideEffect {
                 enableEdgeToEdge(
@@ -131,10 +131,10 @@ class MainActivity : ComponentActivity() {
                     navigationBarStyle = SystemBarStyle.auto(LightBackground.toArgb(), DarkForest.toArgb()) { darkTheme },
                 )
             }
-            LegioneventsTheme(darkTheme = darkTheme, textScale = textSize.scale) {
+            LegioneventsTheme(darkTheme = darkTheme, accessibility = accessibility) {
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
-                    topBar = { ThemeToggle(darkTheme, theme::setDarkTheme, textSize, theme::setTextSize) },
+                    topBar = { ThemeToggle(darkTheme, theme::setDarkTheme) },
                     snackbarHost = { SnackbarHost(snackbar) },
                 ) { innerPadding ->
                     Box(Modifier.padding(innerPadding)) {
@@ -151,6 +151,9 @@ class MainActivity : ComponentActivity() {
                             onEnablePush = if (showPushPermission) {
                                 { pushPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
                             } else null,
+                            darkTheme = darkTheme,
+                            accessibility = accessibility,
+                            onSaveAccessibility = theme::setAccessibility,
                         )
                     }
                 }
