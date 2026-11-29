@@ -21,6 +21,9 @@ interface RatingRepository {
     /** Returns the owned eligible stay and existing score, or null when rating is unavailable. */
     suspend fun getForStay(reservationId: String): RatingDetails?
 
-    /** Rechecks eligibility and creates or updates the current UID's 1–5 score without resetting creation time. */
-    suspend fun saveForStay(reservationId: String, score: Int): Rating
+    /**
+     * Rechecks eligibility, saves the score, and optionally posts the entrant's one-time written review.
+     * Null or blank review text leaves any existing review unchanged; a different posted review is rejected.
+     */
+    suspend fun saveForStay(reservationId: String, score: Int, review: String? = null): Rating
 }

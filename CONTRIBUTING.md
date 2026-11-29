@@ -56,7 +56,7 @@ removal temporarily disables them until its write finishes.
 
 ## Private messages
 
-US 01.13.02 uses private entrant–owner chat, as distinct from public reviews or
+Private entrant–owner chat is separate from written campsite reviews and
 announcements. Start from **Campsite details → Message owner**. Either participant
 can reopen a thread through **Profile → Messages** or **Inbox → Messages**. Existing
 owner notices and lottery notifications keep their one-way behavior.
@@ -136,13 +136,23 @@ not treat winning offers as the user's full entry history. Offer views use the
 shared theme, outlined cards, and Back arrow, with decline/reload actions above
 the bottom navigation. Keep notification navigation compatible with direct offer links.
 
+BookingRepository / FirebaseBookingRepository provide current choices, explicit
+acceptance, and request recovery. BookingRequest, BookingOptions, and BookedNight
+define dates, price, policy, and lock contracts. BookingFlowController uses these
+contracts for selection, policy agreement, fresh review, and explicit submission;
+see [booking UI](doc/booking-ui.md). Submission is enabled by default because the
+owner's app processes requests (see [foreground booking](doc/local-booking-processing.md));
+build with `-PbookingRequestsEnabled=false` to allow selection and review only.
+See [booking flow](doc/booking-flow.md) for lifecycle, rollout, and checks.
+
 ## Reservations
 
 The **Bookings** tab opens S10's Active, Past, and Cancelled tabs. A stay is
 active while its status is `confirmed` and checkout is in the future, including stays
 in progress. Past shows confirmed stays at or after checkout, newest checkout first.
-Rejected and unconfirmed bookings are excluded. Worker-completed cancellations
-appear in Cancelled, newest cancellation first, so their receipts remain accessible.
+Rejected and unconfirmed bookings are excluded from both. Completed cancellations and
+owner-cancelled (`rejected`) bookings appear in Cancelled, newest first, so their receipts
+remain accessible. Check-in and checkout are shown as UTC calendar days, matching S17.
 `ReservationsController` filters owned bookings and moves stays to Past at checkout
 without a database write. Switching tabs reuses the same read; `SavedStateHandle`
 retains the selection across recreation and when returning from details.
@@ -154,7 +164,7 @@ Booking dates, guests, rules acceptance, and total price come from the saved res
 Current campsite names and areas are optional display labels; inaccessible listings do
 not hide reservations.
 
-### Rate a completed stay
+### Rate and review a completed stay
 
 **Bookings → Past → View reservation → Rate your stay** opens S10c (US 01.13.01).
 `rateStayRoute(reservationId)` passes only the booking ID. `RateStayController`
@@ -168,12 +178,29 @@ save, or use **Maybe later** without writing. An existing campsite rating is pre
 and can be updated. A successful save returns to Bookings and preserves the selected
 tab. The draft survives recreation; loading and saving errors offer separate retries.
 
+S10c also offers an optional written review (US 01.13.02), up to 2,000 characters.
+Save posts the trimmed text with the score in the same transaction. Blank text saves
+only the score. An existing rating without a review can receive one later. Once
+posted, the review is displayed read-only on S10c, including on repeat stays; stars
+can still be updated. The review draft survives recreation and failed saves.
+Reload rating retrieves a review posted from another session without replacing it.
+
 Ratings use `ratings/{campsiteId}_{uid}`, so repeat stays share one score. Creates
-use server timestamps; updates change only `score` and `updatedAt`. Retrying the
-same score does not rewrite timestamps. The current rules enforce the signed-in
+use server timestamps; updates change `score`, `updatedAt`, and optionally add `review`
+once. Retrying the same score and review does not rewrite timestamps. The rules enforce the signed-in
 UID, field contract, and score range; completed-stay eligibility is additionally
 checked by the app repository. Stored campsite `ratingAverage` and `ratingCount`
 remain backend-managed and need trusted aggregation to reflect new scores.
+Deploy the matching `firestore.rules` through the team's normal process before
+using written reviews. The rules prevent authors editing/removing posted text or
+deleting its rating to post again; existing admin deletion permissions remain.
+
+Run review rule tests against a local Firestore emulator with the existing test suite:
+
+```sh
+pnpm --dir tests/firestore install --frozen-lockfile
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 pnpm --dir tests/firestore test
+```
 
 ### Cancellation
 
@@ -196,7 +223,7 @@ The notice opens S09; Cancelled bookings also open S10b and their confirmation/C
 S10b offers confirmation and CSV actions for confirmed bookings (including past
 stays) and completed cancellations. S09 (`ReservationConfirmationScreen`) shows the
 saved booking number, campsite, dates, guests, and total. Booking creation should
-call `reservationConfirmationRoute(reservationId)` after the reservation is saved;
+call `reservationConfirmationRoute(reservationId)` after the worker confirms the reservation;
 pass only its ID. S09 checks ownership and status before showing confirmation.
 
 `ReservationDetailsController` supports both screens and rechecks the owned booking
@@ -214,7 +241,7 @@ No profile information is included. A cancellation CSV adds `cancelledAtUtc` fro
 the worker-written `updatedAt`. A pending request cannot produce a cancellation
 receipt. Export rechecks the status after the Save dialog; it does not silently
 change a selected booking receipt into a cancellation receipt. Booking creation
-and booking notifications remain separate work.
+and booking notification integration remain follow-up work described in [booking flow](doc/booking-flow.md).
 
 ## Owner reservations
 
@@ -234,17 +261,16 @@ tab, and calendar month are kept in `SavedStateHandle`.
   `cancelled` and `rejected` bookings, most recently changed first. Switching tabs does not read again.
 - **View booking:** a dialog with the reservation number, dates, guests, total, and rules acceptance.
   The rules let only a profile's owner or an admin read `users/{uid}`, so entrant names are not shown.
-- **Accept:** requested bookings with no pending cancellation show **Accept** in the Active tab and the
-  details dialog. One transaction sets the booking to `confirmed` and writes an `ownerNotices` entry to
-  the entrant; its nights then show as booked on S17. The app does not reserve `bookedNights` (see the
-  known gaps in [SCHEMA.md](SCHEMA.md#owner-reservations)).
+- **Confirmation:** the entrant's explicit acceptance is the approval. Only the trusted worker
+  confirms a reservation, locks its nights, and consumes its offer. Owners monitor requested
+  and confirmed bookings; there is no owner Accept action. See [booking contracts](doc/booking-flow.md).
 - **Reject (US 02.08.01):** only bookings in the Active tab (`requested` or `confirmed`, before checkout). The dialog takes an optional reason (at most
   `Reservation.MAX_REJECTION_REASON_LENGTH`). One transaction sets the booking to `rejected` and writes an
   `ownerNotices` entry to that entrant, so it appears in their S07 inbox; the booking then moves to
   Cancelled. The app never writes `bookedNights` (the rules make them worker-only), so a rejected
   booking's nights are not released until the worker handles `rejected` bookings.
-- **Denied writes:** if Firestore denies an accept or reject, S17 shows "You don't have permission to
-  accept/reject this reservation." and logs the original error under the `OwnerReservations` tag
+- **Denied writes:** if Firestore denies a rejection, S17 shows "You don't have permission to
+  reject this reservation." and logs the original error under the `OwnerReservations` tag
   (`adb logcat -s OwnerReservations`). The usual cause is a booking whose `lotteryId` is not one of
   the owner's lotteries.
 

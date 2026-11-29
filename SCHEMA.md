@@ -202,15 +202,32 @@ the same operation as the results and `winnersDrawn` flag.
 | `campsiteIds` | Array of offered campsite IDs used by reservation rules |
 | `status` | String, initially `pending` |
 | `expiresAt` | Timestamp for the response deadline |
-| `response` | Absent or null while unanswered, `decline` after a decline |
-| `respondedAt` | Server timestamp set when the user declines |
+| `response` | Absent or null while unanswered, `accept` while a request awaits processing, `decline` after a decline |
+| `respondedAt` | Server timestamp set when the entrant accepts or declines |
+| `reservationId` | Request ID set atomically on acceptance and retained after successful confirmation |
 | `createdAt`, `updatedAt` | Server timestamps |
+| `replacementFor` | Optional declined offer ID on foreground-generated replacement offers |
 
 The app queries offers by the signed-in user's UID. To decline, the user must
 own a pending, unanswered offer before its response deadline. The repository
 leaves the stored status at `pending` and sets `response` to `decline` and both
 `respondedAt` and `updatedAt` to server time. The app displays Declined based on
 the response. Retrying an already declined offer leaves its document unchanged.
+
+The shared Android offer reader exposes the draw's `campsiteIds` and the optional
+`reservationId`. Legacy offers that omit campsite IDs remain readable and declineable;
+their missing metadata must not be treated as permission to book any campsite.
+Present campsite IDs must be a unique list of 1 to 8 nonblank document IDs. A
+reservation link, when present, must identify one document. The current draw does
+not create a reservation link. Explicit entrant acceptance sets the link atomically
+with a requested reservation; a pending offer with `response: "accept"` must have it.
+The app displays this as `accepted` / Awaiting confirmation; it is not `used`.
+
+The lottery's `bookingStartAt` and `bookingEndAt` define the submission window.
+Actual stay dates come from campsite night availability and the entrant's selection.
+The [booking lifecycle contract](doc/booking-flow.md) defines atomic acceptance,
+atomic confirmation, conflict retries, and one replacement per declined offer.
+For the active demo setup, see [foreground owner processing](doc/local-booking-processing.md).
 
 ## Reservations
 
@@ -256,7 +273,7 @@ same transaction as cancellation. It stores `toUserId`, `fromUserId: null`,
 it through its existing recipient-scoped query and opens that reservation's confirmation.
 Repeated worker runs do not rewrite the booking or notification. Entrant clients must
 not be allowed to create cancellation notices, set `status`, or release nights; the only
-client `status` writes are the owner's acceptance and rejection under [Owner reservations](#owner-reservations).
+client `status` writes are the owner's rejection under [Owner reservations](#owner-reservations).
 
 ## Owner reservations
 
@@ -269,16 +286,11 @@ index. Malformed records are left out instead of hiding the rest. Entrant profil
 outlines nights asked for by upcoming `requested` ones. Past lists only `confirmed` stays after
 checkout; a `requested` booking whose checkout passes without confirmation is not listed.
 
-Accepting is one transaction that rechecks that the owner owns the booking and that it is `requested`,
-before its `endDate`, with no cancellation pending, then:
-
-| Write | Fields |
-| --- | --- |
-| `reservations/{id}` update | `status: "confirmed"`, `updatedAt` server timestamp; nothing else changes |
-| `ownerNotices/{newId}` create | The existing notice shape, with `recipientIds: [userId]` and the booking's `lotteryId` |
-
-`bookedNights` stay worker-only, so accepting does not reserve the nights itself, and the rule cannot
-check for clashes because it cannot list another booking's nights (see the known gaps below).
+Entrants explicitly accept the reviewed campsite, dates, guests, and policies. The
+foreground owner processor then confirms the reservation while locking every occupied night and
+marking the offer used in the same transaction. There is no separate owner approval.
+S17 has no manual Accept action. Owner confirmation is authorized only with the matching
+atomic offer transition; the bundled processor also writes all canonical night locks and the receipt.
 
 Rejecting (US 02.08.01) is one transaction that rechecks that the owner owns the booking and that it is
 `requested` or `confirmed` with `endDate` in the future, then:
@@ -289,26 +301,24 @@ Rejecting (US 02.08.01) is one transaction that rechecks that the owner owns the
 | `ownerNotices/{newId}` create | The existing notice shape, with `recipientIds: [userId]` and the booking's `lotteryId` |
 
 The optional reason is only sent in the notice; no extra reservation field is written. The
-`ownerNotices` rule allows the accept and reject notices because the owner owns the booking's lottery;
+`ownerNotices` rule allows rejection notices because the owner owns the booking's lottery;
 a booking whose `lotteryId` is missing or another owner's (for example, a hand-made test record) is
-denied, and S17 reports "You don't have permission to accept/reject this reservation."
+denied, and S17 reports "You don't have permission to reject this reservation."
 
-The deployed rules are in [`firestore.rules`](firestore.rules). The reservation `allow update` has two
-branches:
+Manual entrant/owner actions use these updates in [`firestore.rules`](firestore.rules):
 
-- **Entrant:** may set `cancellationRequested` to `true` on their own `requested` or `confirmed` booking
-  that has no pending request, changing only `cancellationRequested` and `updatedAt`.
-- **Owner:** before `endDate`, may change only `status` and `updatedAt`, and only along
-  `requested -> confirmed` (with no pending cancellation), `requested -> rejected`, or
-  `confirmed -> rejected`.
+- **Entrant:** set `cancellationRequested` to `true` on their own `confirmed` booking
+  before checkout, changing only that flag and `updatedAt`. Requested bookings cannot be cancelled.
+- **Owner:** before checkout, change only `status` and `updatedAt` along
+  `requested -> rejected` or `confirmed -> rejected`.
 
-**Known gaps.** `bookedNights` stay `allow write: if false`, and `ReservationCancellationWorker` only
-releases nights for entrant-cancelled `confirmed` bookings. So, until the worker handles them:
-
-- a rejected booking's nights are **not released**;
-- an accepted booking's nights are **not reserved**, so two overlapping requests can both be accepted;
-- a cancellation requested on a `requested` booking is never processed (the rule allows the request,
-  but the worker only handles `confirmed` bookings). S17 does not offer Accept for such a booking.
+The owner processor also confirms accepted requests, releases owner-rejected stays,
+completes entrant cancellations, and replaces declines. These operations use the
+owner-scoped atomic rules described in the [foreground booking guide](doc/local-booking-processing.md).
+The guide documents immutable release/replacement markers, confirmation notices,
+the empty eligibility-probe paths, and the demo's owner trust boundary. Entrants
+still cannot confirm requests, write locks, consume offers, or issue replacements.
+Rules must be deployed separately; an app build does not publish them.
 
 ## Ratings
 
@@ -319,21 +329,34 @@ the same campsite share that document.
 | --- | --- |
 | `campsiteId`, `userId` | String document IDs; `userId` is the current Firebase Auth UID |
 | `score` | Integer from 1 to 5 |
+| `review` | Optional nonblank String, at most 2,000 characters; an author's one-time written review |
 | `createdAt`, `updatedAt` | Firestore server timestamps |
 
 The app receives a reservation ID through navigation, checks that it belongs to
 the entrant, is `confirmed`, has reached checkout, and has no pending cancellation,
 then loads its active campsite and existing score. Saving rechecks these conditions
-in a transaction. A new rating uses exactly the five fields above. An update changes
-only `score` and `updatedAt`, preserving `createdAt` and both IDs. The same score is
-a read-only retry. No reservation ID or profile information is added to a rating.
+in a transaction. A score-only rating keeps the original five-field contract; a
+written review adds only `review`. Blank drafts omit that field. Existing ratings
+without text can receive a review once, in the same transaction as a score update.
+Posted text cannot be changed or removed by the author, including after a repeat
+stay. Score updates preserve it, `createdAt`, and both IDs. The same score and review
+are a read-only retry; a conflicting review from another session is rejected.
+No reservation ID or profile information is added to a rating.
 
 The existing security rules enforce the UID, document key, score range, allowed
-fields, and server timestamps. They require an active campsite when creating a
+fields, server timestamps, and one-time review text. An author cannot delete a
+rating containing a review to bypass that limit; admin deletion is preserved.
+They require an active campsite when creating a
 rating; they do not independently prove that a completed reservation exists.
 Completed-stay access is checked by this app's repository. The client does not
 update campsite `ratingAverage` or `ratingCount`; refreshing those protected fields
 requires trusted backend aggregation.
+
+The S19 Ratings tab lists every rating with its review. An admin can delete the whole
+`ratings/{campsiteId}_{userId}` document (US 03.09.01), or remove only the `review` field and
+keep the score (US 03.10.01); the rules allow an admin update that changes only `review` (by
+deleting it) and `updatedAt`. After an admin removes a review, its author may post a new one.
+Like any rating change, a removal does not recalculate `ratingAverage` or `ratingCount`.
 
 ## Lottery notifications
 
@@ -372,8 +395,9 @@ S19 is for profiles with `role == "admin"`. The deployed rules let an admin read
 
 These are the only fields the admin rules allow besides the optional `moderationReason`, which
 the app does not write. Search shows only `active == true` campsites, and a disabled profile is
-blocked at the next app launch. An owner's S13 edits never write `active`, so a removed listing
-stays removed. Admin accounts are not removed from S19; roles are changed only in the console.
+blocked at the next app launch. A disabled user can still read their own `users/{uid}` document,
+so onboarding loads `disabled: true` and shows the blocked screen; every other read and write
+stays denied. An owner's S13 edits never write `active`, so a removed listing stays removed. Admin accounts are not removed from S19; roles are changed only in the console.
 
 The S19 Images tab (US 03.06.01) reads every `photos/{id}`, newest `createdAt` first, and labels
 each one with the campsite named by `targetId`. Deleting a cover photo leaves the campsite's
