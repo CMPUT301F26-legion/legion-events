@@ -352,6 +352,10 @@ Completed-stay access is checked by this app's repository. The client does not
 update campsite `ratingAverage` or `ratingCount`; refreshing those protected fields
 requires trusted backend aggregation.
 
+The S19 Ratings tab (US 03.09.01) lists every rating and lets an admin delete
+`ratings/{campsiteId}_{userId}`; the ratings rule already allows delete for the rater or an
+admin. Like any rating change, a removal does not recalculate `ratingAverage` or `ratingCount`.
+
 ## Lottery notifications
 
 Local Android draws also create an immutable `lotteryDraws/{lotteryId}` record
