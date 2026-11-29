@@ -82,6 +82,18 @@ class AdminProfilesControllerTest {
         assertEquals(0, controller.state.value.rows.first { it.profile.uid == "jane" }.activeCampsites)
     }
 
+    /** An owner with active campsites cannot be removed as a plain profile: their listings go too. */
+    @Test fun removingAnOwnersProfileAlsoRemovesTheirCampsites() = runTest(dispatcher) {
+        val admin = FakeAdminRepository()
+        val controller = AdminProfilesController(admin)
+        runCurrent()
+        controller.requestRemoveProfile("jane")
+        assertTrue(controller.state.value.confirming!!.withCampsites)
+        controller.confirmRemove()
+        runCurrent()
+        assertTrue(admin.campsites.filter { it.campsite.ownerId == "jane" }.none { it.active })
+    }
+
     /** Admins and already removed profiles cannot be removed. */
     @Test fun adminsAndRemovedProfilesAreProtected() = runTest(dispatcher) {
         val admin = FakeAdminRepository()

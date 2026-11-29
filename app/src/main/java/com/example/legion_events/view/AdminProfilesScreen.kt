@@ -106,7 +106,8 @@ fun AdminProfilesScreen(
 }
 
 /**
- * One profile card with its role, contact details, and removal buttons.
+ * One profile card with its role, contact details, and one removal button: Remove owner for a user with
+ * active campsites (US 03.07.01), otherwise Remove profile (US 03.02.01).
  * @param row The profile and its campsite count.
  * @param enabled Whether the buttons accept taps.
  * @param onRemoveProfile Asks to remove the profile.
@@ -138,10 +139,13 @@ private fun ProfileRow(
         }
         if (!row.admin && !profile.disabled) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                // An owner with listings is only removed with them: disabling the account alone would leave
+                // campsites in search that nobody can manage, and their lotteries could never be drawn.
                 if (row.activeCampsites > 0) {
                     OutlinedButton(onClick = { onRemoveOwner(profile.uid) }, enabled = enabled) { Text("Remove owner") }
+                } else {
+                    OutlinedButton(onClick = { onRemoveProfile(profile.uid) }, enabled = enabled) { Text("Remove profile") }
                 }
-                OutlinedButton(onClick = { onRemoveProfile(profile.uid) }, enabled = enabled) { Text("Remove profile") }
             }
         }
     }
