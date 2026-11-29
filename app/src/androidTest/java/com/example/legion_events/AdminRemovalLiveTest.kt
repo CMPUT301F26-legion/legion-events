@@ -80,7 +80,7 @@ class AdminRemovalLiveTest {
     @Test fun removedUserIsBlockedRightAwayOnTheirOpenApp() {
         open()
         targetScroll(hasText("Pine Ridge"))
-        compose.onNodeWithText("Remove profile").performClick()
+        adminScroll(hasText("Remove profile")).performClick()
         waitFor("Remove Tess Target?")
         compose.onNodeWithText("Remove").performClick()
         waitFor("Removed Tess Target.")
@@ -92,7 +92,7 @@ class AdminRemovalLiveTest {
     @Test fun removedOwnersCampsitesLeaveOpenSearchRightAway() {
         open()
         targetScroll(hasText("Pine Ridge"))
-        compose.onNodeWithText("Remove owner").performClick()
+        adminScroll(hasText("Remove owner")).performClick()
         waitFor("Remove Jane Owner as an owner?")
         compose.onNodeWithText("Remove").performClick()
         waitFor("Removed Jane Owner and 1 campsite.")
@@ -135,6 +135,14 @@ class AdminRemovalLiveTest {
         compose.onNodeWithText("Profiles").performClick()
         waitFor("Tess Target")
     }
+
+    /**
+     * Scrolls the admin's Profiles list to a node first: in a half-width pane the cards are tall, so a
+     * button can sit under the bottom bar, where a tap would miss it.
+     */
+    private fun adminScroll(matcher: SemanticsMatcher) =
+        compose.onNode(hasScrollToIndexAction() and hasAnyAncestor(hasTestTag("admin"))).performScrollToNode(matcher)
+            .let { compose.onNode(matcher and hasAnyAncestor(hasTestTag("admin"))) }
 
     /** Scrolls Tess's search list to a node, failing if the list does not contain it. */
     private fun targetScroll(matcher: SemanticsMatcher) {
