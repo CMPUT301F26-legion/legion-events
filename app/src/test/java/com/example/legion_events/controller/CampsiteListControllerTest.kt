@@ -64,6 +64,57 @@ class CampsiteListControllerTest {
         assertFalse(controller.state.value.loading)
     }
 
+    /** Location, date, and group size narrow the visible listings together (US 01.01.02). */
+    @Test fun locationDateAndGuestFiltersNarrowTheVisibleListingsTogether() {
+        val nights = listOf(sites[0].copy(availableNights = listOf("2026-12-04")), sites[1], sites[2].copy(availableNights = listOf("2026-12-04")))
+        assertEquals(listOf("pine", "meadow"), CampsiteListState(nights, availableAt = "2026-12-04").visible.map { it.id })
+        assertEquals(listOf("pine", "meadow"), CampsiteListState(nights, location = "banff").visible.map { it.id })
+        assertEquals(listOf("spruce"), CampsiteListState(nights, location = "JASPER").visible.map { it.id })
+        assertEquals(listOf("pine", "meadow"), CampsiteListState(nights, guests = 4).visible.map { it.id })
+        assertEquals(listOf("pine"), CampsiteListState(nights, location = "Banff", availableAt = "2026-12-04", guests = 5).visible.map { it.id })
+        assertEquals(emptyList<String>(), CampsiteListState(nights, location = "Jasper", guests = 3).visible.map { it.id })
+    }
+
+    /** Location and group size are saved, restored, and validated. */
+    @Test fun locationDateAndGuestFiltersAreSavedRestoredAndValidated() = runTest(dispatcher) {
+        val repository = object : CampsiteRepository { override fun observeCampsites() = flowOf(sites) }
+        val saved = SavedStateHandle(mapOf("availableAt" to "2026-12-04", "location" to "Banff", "guests" to 0))
+        val controller = controller(repository, saved)
+        runCurrent()
+        assertEquals("2026-12-04", controller.state.value.availableAt)
+        assertEquals("Banff", controller.state.value.location)
+        assertNull(controller.state.value.guests)
+        controller.setAvailableAt(null); controller.setLocation("Jasper"); controller.setGuests(5)
+        assertNull(saved.get<String>("availableAt"))
+        assertEquals("Jasper", saved.get<String>("location"))
+        assertEquals(5, saved.get<Int>("guests"))
+        assertThrows(IllegalArgumentException::class.java) { controller.setAvailableAt("2026-13-01") }
+        assertThrows(IllegalArgumentException::class.java) { controller.setGuests(0) }
+        assertEquals(5, controller.state.value.guests)
+    }
+
+    /** A site for exactly N guests fits a group of N. */
+    @Test fun aCampsiteFitsGroupsUpToItsCapacity() {
+        val meadow = sites.single { it.id == "meadow" }   // maxGuests = 4
+        assertTrue(campsiteFits(meadow, 3))
+        assertTrue(campsiteFits(meadow, 4))
+        assertFalse(campsiteFits(meadow, 5))
+    }
+
+    @Test fun filterByDateChecksTheLoadedCampsitesOfferedNights() = runTest(dispatcher) {
+        val open = Campsite("lake", "carol", "Lake", "Canmore", 3, 5000, availableNights = listOf("2026-12-04", "2026-12-05"))
+        val repository = object : CampsiteRepository { override fun observeCampsites() = flowOf(sites + open) }
+        val controller = controller(repository, SavedStateHandle())
+        runCurrent()
+        assertTrue(controller.filterByDate("2026-12-04", "lake"))
+        assertFalse(controller.filterByDate("2026-12-06", "lake"))
+        assertFalse(controller.filterByDate("2026-12-04", "pine"))
+        assertFalse(controller.filterByDate("2026-12-04", "missing"))
+        for (bad in listOf("2026-12-4", "2026-02-30", "04/12/2026", "", "2026-12-04T00:00")) {
+            assertThrows(IllegalArgumentException::class.java) { controller.filterByDate(bad, "lake") }
+        }
+    }
+
     @Test fun retryRecoversFromFailureAndKeepsOnlyOneListener() = runTest(dispatcher) {
         var fail = true
         var active = 0
