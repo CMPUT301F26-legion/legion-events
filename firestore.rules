@@ -568,18 +568,28 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if mine(resource.data.ownerId) || admin();
     }
+    function validReview(d) {
+      return !d.keys().hasAny(['review'])
+        || (text(d.review, 2000) && d.review.size() > 0 && d.review.matches('[\\s\\S]*\\S[\\s\\S]*'));
+    }
     match /ratings/{id} {
       allow read: if activeUser();
       allow create: if activeUser() && request.resource.data.userId == request.auth.uid
         && id == request.resource.data.campsiteId + '_' + request.auth.uid
         && request.resource.data.keys().hasAll(['campsiteId','userId','score','createdAt','updatedAt'])
-        && request.resource.data.keys().hasOnly(['campsiteId','userId','score','createdAt','updatedAt'])
+        && request.resource.data.keys().hasOnly(['campsiteId','userId','score','review','createdAt','updatedAt'])
+        && validReview(request.resource.data)
         && campsite(request.resource.data.campsiteId).active
         && request.resource.data.score is int && request.resource.data.score >= 1 && request.resource.data.score <= 5
         && request.resource.data.createdAt == request.time && updatedNow();
-      allow update: if mine(resource.data.userId) && changedOnly(['score','updatedAt'])
-        && request.resource.data.score is int && request.resource.data.score >= 1 && request.resource.data.score <= 5 && updatedNow();
-      allow delete: if mine(resource.data.userId) || admin();
+      allow update: if (mine(resource.data.userId) && changedOnly(['score','review','updatedAt'])
+        && validReview(request.resource.data)
+        && (resource.data.get('review', null) == null || request.resource.data.get('review', null) == resource.data.review)
+        && request.resource.data.score is int && request.resource.data.score >= 1 && request.resource.data.score <= 5 && updatedNow())
+        // An admin may remove only the written review, keeping the score (US 03.10.01).
+        || (admin() && changedOnly(['review','updatedAt']) && !('review' in request.resource.data) && updatedNow());
+      // Authors cannot delete a posted review to bypass the one-review limit.
+      allow delete: if (mine(resource.data.userId) && resource.data.get('review', null) == null) || admin();
     }
     match /ownerNotices/{id} {
       allow read: if mine(resource.data.ownerId)

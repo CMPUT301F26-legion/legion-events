@@ -353,21 +353,34 @@ the same campsite share that document.
 | --- | --- |
 | `campsiteId`, `userId` | String document IDs; `userId` is the current Firebase Auth UID |
 | `score` | Integer from 1 to 5 |
+| `review` | Optional nonblank String, at most 2,000 characters; an author's one-time written review |
 | `createdAt`, `updatedAt` | Firestore server timestamps |
 
 The app receives a reservation ID through navigation, checks that it belongs to
 the entrant, is `confirmed`, has reached checkout, and has no pending cancellation,
 then loads its active campsite and existing score. Saving rechecks these conditions
-in a transaction. A new rating uses exactly the five fields above. An update changes
-only `score` and `updatedAt`, preserving `createdAt` and both IDs. The same score is
-a read-only retry. No reservation ID or profile information is added to a rating.
+in a transaction. A score-only rating keeps the original five-field contract; a
+written review adds only `review`. Blank drafts omit that field. Existing ratings
+without text can receive a review once, in the same transaction as a score update.
+Posted text cannot be changed or removed by the author, including after a repeat
+stay. Score updates preserve it, `createdAt`, and both IDs. The same score and review
+are a read-only retry; a conflicting review from another session is rejected.
+No reservation ID or profile information is added to a rating.
 
 The existing security rules enforce the UID, document key, score range, allowed
-fields, and server timestamps. They require an active campsite when creating a
+fields, server timestamps, and one-time review text. An author cannot delete a
+rating containing a review to bypass that limit; admin deletion is preserved.
+They require an active campsite when creating a
 rating; they do not independently prove that a completed reservation exists.
 Completed-stay access is checked by this app's repository. The client does not
 update campsite `ratingAverage` or `ratingCount`; refreshing those protected fields
 requires trusted backend aggregation.
+
+The S19 Ratings tab lists every rating with its review. An admin can delete the whole
+`ratings/{campsiteId}_{userId}` document (US 03.09.01), or remove only the `review` field and
+keep the score (US 03.10.01); the rules allow an admin update that changes only `review` (by
+deleting it) and `updatedAt`. After an admin removes a review, its author may post a new one.
+Like any rating change, a removal does not recalculate `ratingAverage` or `ratingCount`.
 
 ## Lottery notifications
 
