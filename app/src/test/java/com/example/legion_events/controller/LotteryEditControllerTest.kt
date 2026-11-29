@@ -353,6 +353,58 @@ class LotteryEditControllerTest {
     }
 
     /** In-memory repository that records what the controller saves. */
+    /** Other owners' active campsites a host can invite (US 02.04.08). */
+    private val others = listOf(
+        Campsite("x1", "co", "Pine Hollow", "Hinton", 6, 5000),
+        Campsite("x2", "co2", "Aspen Flats", "Canmore", 4, 3000),
+    )
+
+    private fun TestScope.sharingController(repository: FakeRepository = FakeRepository(), lotteryId: String? = null): LotteryEditController {
+        val controller = LotteryEditController(lotteryId, repository, { campsites }, utc, { today.toDate() }, { others })
+        runCurrent()
+        return controller
+    }
+
+    @Test
+    fun createsLotteryWithInvitationsForOtherOwnersCampsites() = runTest(dispatcher) {
+        val repository = FakeRepository()
+        val controller = sharingController(repository)
+        assertEquals(listOf("x1", "x2"), controller.state.value.otherCampsites.map { it.id })
+        controller.fillValid()
+        controller.toggleInvite("x2")
+        controller.toggleInvite("x1")
+        controller.toggleInvite("x2")
+        controller.save()
+        runCurrent()
+        assertEquals(listOf("c1", "c2"), repository.created!!.campsiteIds)
+        assertEquals(listOf("x1"), repository.created!!.invitedCampsiteIds)
+    }
+
+    @Test
+    fun invitationsCountTowardTheEightCampsiteLimit() {
+        val state = LotteryEditState(selectedCampsiteIds = (1..5).map { "c$it" }.toSet(),
+            invitedCampsiteIds = (1..4).map { "x$it" }.toSet())
+        assertEquals("Choose at most 8 campsites, including invitations.",
+            validateLottery(state, today.toDate(), utc)[LotteryField.CAMPSITES])
+        assertNull(validateLottery(state.copy(invitedCampsiteIds = setOf("x1", "x2", "x3")), today.toDate(), utc)[LotteryField.CAMPSITES])
+    }
+
+    @Test
+    fun editingKeepsAcceptedSharedCampsitesInSavedOrderWithPendingInvitations() = runTest(dispatcher) {
+        val repository = FakeRepository().apply {
+            existing = saved().copy(campsiteIds = listOf("x1", "c1"), ownerIds = listOf("owner", "co"), invitedCampsiteIds = listOf("x2"))
+        }
+        val controller = sharingController(repository, "L1")
+        assertEquals(setOf("x1", "c1"), controller.state.value.selectedCampsiteIds)
+        assertEquals(setOf("x2"), controller.state.value.invitedCampsiteIds)
+        controller.toggleInvite("x1") // Accepted campsites cannot be withdrawn from the form.
+        controller.toggleCampsite("c2")
+        controller.save()
+        runCurrent()
+        assertEquals(listOf("x1", "c1", "c2"), repository.updated!!.campsiteIds)
+        assertEquals(listOf("x2"), repository.updated!!.invitedCampsiteIds)
+    }
+
     private class FakeRepository : LotteryRepository {
         var existing: Lottery? = null
         var created: Lottery? = null

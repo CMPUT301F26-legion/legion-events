@@ -29,7 +29,7 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
- * S15: creates or edits a lottery (US 02.04.01–02.04.07).
+ * S15: creates or edits a lottery (US 02.04.01–02.04.08).
  * @param state Form values and request state from the controller.
  * @param onBack Leaves without saving.
  * @param onRetry Reloads after a failed load.
@@ -41,6 +41,7 @@ import java.util.TimeZone
  * @param onWinnersChange Sends number-of-winners edits.
  * @param onLimitChange Sends waitlist limit edits; empty saves the maximum.
  * @param onSave Validates and saves.
+ * @param onToggleInvite Invites another owner's campsite, or withdraws the invitation (US 02.04.08).
  */
 @Composable
 fun LotteryEditScreen(
@@ -55,6 +56,7 @@ fun LotteryEditScreen(
     onWinnersChange: (String) -> Unit,
     onLimitChange: (String) -> Unit,
     onSave: () -> Unit,
+    onToggleInvite: (String) -> Unit = {},
 ) {
     val enabled = !state.saving && !state.locked
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
@@ -94,6 +96,7 @@ fun LotteryEditScreen(
                             Text(listOf(campsite.name, campsite.locationName).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { campsite.id })
                         }
                     }
+                    OtherOwnersCampsites(state, enabled, onToggleInvite)
                     FieldError(state.errors[LotteryField.CAMPSITES])
 
                     Section("Registration period")
@@ -126,6 +129,49 @@ fun LotteryEditScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Other owners' campsites the host can invite (US 02.04.08). Each owner must accept before their
+ * campsite is offered; accepted ones are shown checked and cannot be removed here.
+ * @param state The form, including accepted, invited, and invitable campsites.
+ * @param enabled Whether the form can change.
+ * @param onToggleInvite Invites a campsite, or withdraws its invitation.
+ */
+@Composable
+private fun OtherOwnersCampsites(state: LotteryEditState, enabled: Boolean, onToggleInvite: (String) -> Unit) {
+    val own = state.campsites.map { it.id }.toSet()
+    val accepted = state.selectedCampsiteIds - own
+    val names = state.otherCampsites.associate { campsite ->
+        campsite.id to listOf(campsite.name, campsite.locationName).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { campsite.id }
+    }
+    Section("Other owners' campsites")
+    Hint("Invite another owner's campsite to share this lottery. It is offered only after its owner accepts, before anyone joins.")
+    if (state.otherCampsites.isEmpty() && accepted.isEmpty() && state.invitedCampsiteIds.isEmpty()) {
+        Hint("No other owners' campsites are available.")
+    }
+    val ids = accepted + state.invitedCampsiteIds + state.otherCampsites.map { it.id }
+    ids.distinct().forEach { id ->
+        val isAccepted = id in accepted
+        val checked = isAccepted || id in state.invitedCampsiteIds
+        val canToggle = enabled && !state.campsitesLocked && !isAccepted
+        Row(
+            modifier = Modifier.fillMaxWidth().toggleable(
+                value = checked, enabled = canToggle, role = Role.Checkbox, onValueChange = { onToggleInvite(id) },
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(checked = checked, onCheckedChange = null, enabled = canToggle)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                (names[id] ?: "Another owner's campsite") + when {
+                    isAccepted -> " · Accepted"
+                    id in state.invitedCampsiteIds -> " · Invited, awaiting owner"
+                    else -> ""
+                },
+            )
         }
     }
 }

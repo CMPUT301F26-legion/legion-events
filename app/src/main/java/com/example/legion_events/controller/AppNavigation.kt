@@ -816,7 +816,8 @@ fun AppNavigation(
             ) { entry ->
                 RequireAccount(state, controller) {
                     val edit: LotteryEditController = viewModel(factory = viewModelFactory {
-                        initializer { LotteryEditController(entry.arguments?.getString("lotteryId"), lotteries, owners::getMyCampsites) }
+                        initializer { LotteryEditController(entry.arguments?.getString("lotteryId"), lotteries, owners::getMyCampsites,
+                            loadInvitableCampsites = owners::getInvitableCampsites) }
                     })
                     val form by edit.state.collectAsStateWithLifecycle()
                     val editingExisting = entry.arguments?.getString("lotteryId") != null
@@ -845,13 +846,14 @@ fun AppNavigation(
                         onWinnersChange = edit::setWinnerCount,
                         onLimitChange = edit::setWaitlistLimit,
                         onSave = edit::save,
+                        onToggleInvite = edit::toggleInvite,
                     )
                 }
             }
             composable(LOTTERY_MANAGEMENT_ROUTE) {
                 RequireAccount(state, controller) {
                     val list: OwnerLotteriesController = viewModel(factory = viewModelFactory {
-                        initializer { OwnerLotteriesController(lotteries, owners::getMyCampsites) }
+                        initializer { OwnerLotteriesController(lotteries, { owners.getMyCampsites() + owners.getInvitableCampsites() }) }
                     })
                     val listings by list.state.collectAsStateWithLifecycle()
                     // Reload on every return so lotteries created or edited in S15 appear.
@@ -864,6 +866,8 @@ fun AppNavigation(
                         onRetry = list::refresh,
                         onLotteryClick = { id -> navController.navigate(lotteryDetailsRoute(id)) { launchSingleTop = true } },
                         onCreateLottery = { navController.navigate(lotteryEditRoute(null)) { launchSingleTop = true } },
+                        onAcceptInvitation = list::accept,
+                        onDeclineInvitation = list::decline,
                     )
                 }
             }
@@ -871,7 +875,8 @@ fun AppNavigation(
                 RequireAccount(state, controller) {
                     val lotteryId = checkNotNull(entry.arguments?.getString("lotteryId"))
                     val manage: LotteryManagementController = viewModel(factory = viewModelFactory {
-                        initializer { LotteryManagementController(lotteryId, lotteries, owners::getMyCampsites) }
+                        initializer { LotteryManagementController(lotteryId, lotteries,
+                            { owners.getMyCampsites() + owners.getInvitableCampsites() }, userId = userId) }
                     })
                     val information by manage.state.collectAsStateWithLifecycle()
                     // Reload on every return so edits saved in S15 appear.

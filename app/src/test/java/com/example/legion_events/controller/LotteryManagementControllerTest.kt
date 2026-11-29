@@ -10,6 +10,7 @@ package com.example.legion_events.controller
 import com.example.legion_events.data.LotteryRepository
 import com.example.legion_events.model.Campsite
 import com.example.legion_events.model.Lottery
+import com.example.legion_events.model.LotteryInvitation
 import com.example.legion_events.model.WaitlistEntrant
 import com.google.firebase.Timestamp
 import kotlinx.coroutines.Dispatchers
@@ -338,5 +339,75 @@ class LotteryManagementControllerTest {
             ended += lotteryId
             lotteries = lotteries.map { if (it.id == lotteryId) it.copy(registrationEndAt = Timestamp(0, 0)) else it }
         }
+
+        var shared: List<Lottery> = emptyList()
+        var invitations: List<LotteryInvitation> = emptyList()
+        var failAnswer = false
+        /** Answered invitations as "lotteryId/campsiteId". */
+        val accepted = mutableListOf<String>()
+        val declined = mutableListOf<String>()
+
+        override suspend fun getSharedLotteries() = shared
+        override suspend fun getInvitations() = invitations
+        override suspend fun acceptInvitation(lotteryId: String, campsiteId: String) {
+            if (failAnswer) error("closed")
+            accepted += "$lotteryId/$campsiteId"
+            invitations = invitations.filterNot { it.lottery.id == lotteryId && it.campsiteId == campsiteId }
+        }
+        override suspend fun declineInvitation(lotteryId: String, campsiteId: String) {
+            declined += "$lotteryId/$campsiteId"
+            invitations = invitations.filterNot { it.lottery.id == lotteryId && it.campsiteId == campsiteId }
+        }
+    }
+
+    @Test
+    fun coOwnerSeesASharedLotteryButOnlyTheHostCanEditOrEndRegistration() = runTest(dispatcher) {
+        val repository = FakeRepository().apply {
+            lotteries = listOf(lottery("L1", "2026-11-01", "2026-11-20").copy(ownerId = "host", ownerIds = listOf("host", "owner")))
+        }
+        val coOwner = LotteryManagementController("L1", repository, { campsites }, { today.toDate() }, userId = "owner")
+        runCurrent()
+        assertEquals("Another owner hosts this shared lottery, so only they can edit it.", coOwner.state.value.editBlockedReason)
+        assertFalse(coOwner.state.value.canEndRegistration)
+        val host = LotteryManagementController("L1", repository, { campsites }, { today.toDate() }, userId = "host")
+        runCurrent()
+        assertNull(host.state.value.editBlockedReason)
+        assertTrue(host.state.value.canEndRegistration)
+    }
+
+    @Test
+    fun ownerListShowsSharedLotteriesAndAnswersInvitations() = runTest(dispatcher) {
+        val inviting = lottery("I1", "2026-12-01", "2026-12-11").copy(ownerId = "host", invitedCampsiteIds = listOf("c1", "c2"))
+        val repository = FakeRepository().apply {
+            lotteries = listOf(lottery("L1", "2026-12-01", "2026-12-11"))
+            shared = listOf(lottery("S1", "2026-12-01", "2026-12-11").copy(ownerId = "host", ownerIds = listOf("host", "owner")))
+            invitations = listOf(LotteryInvitation(inviting, "c1", "Lakeside"), LotteryInvitation(inviting, "c2", "Ridge"))
+        }
+        val controller = list(repository)
+        assertEquals(mapOf("L1" to false, "S1" to true), controller.state.value.items.associate { it.lottery.id to it.shared })
+        assertEquals(listOf(true, true), controller.state.value.invitations.map { it.canAccept })
+        controller.accept(controller.state.value.invitations.first { it.invitation.campsiteId == "c1" })
+        runCurrent()
+        controller.decline(controller.state.value.invitations.single())
+        runCurrent()
+        assertEquals(listOf("I1/c1"), repository.accepted)
+        assertEquals(listOf("I1/c2"), repository.declined)
+        assertTrue(controller.state.value.invitations.isEmpty())
+    }
+
+    @Test
+    fun closedInvitationCannotBeAcceptedAndAFailedAnswerIsExplained() = runTest(dispatcher) {
+        val joined = lottery("I1", "2026-11-01", "2026-12-11").copy(ownerId = "host", entrantCount = 2, invitedCampsiteIds = listOf("c1"))
+        val repository = FakeRepository().apply {
+            invitations = listOf(LotteryInvitation(joined, "c1", "Lakeside"))
+            failAnswer = true
+        }
+        val controller = list(repository)
+        val item = controller.state.value.invitations.single()
+        assertFalse(item.canAccept)
+        controller.accept(item)
+        runCurrent()
+        assertNotNull(controller.state.value.invitationError)
+        assertNull(controller.state.value.answering)
     }
 }

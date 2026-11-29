@@ -1,7 +1,7 @@
 /*
  * LotteryEditController.kt
  *
- * Purpose: Holds the S15 create/edit lottery form, validates it, and saves the lottery (US 02.04.01 to 02.04.07).
+ * Purpose: Holds the S15 create/edit lottery form, validates it, and saves the lottery (US 02.04.01 to 02.04.08).
  * Role: Controller in MVC; LotteryEditScreen renders its state and LotteryRepository saves it.
  * Outstanding issues: None.
  */
@@ -40,7 +40,9 @@ enum class LotteryField { CAMPSITES, REGISTRATION, BOOKING, WINNERS, LIMIT }
  * @property campsitesLocked True once entrants have joined: the campsites can no longer change.
  * @property entrantCount How many entrants have joined; the waitlist limit cannot go below it.
  * @property campsites The owner's campsites to choose from.
- * @property selectedCampsiteIds Campsites included in this lottery.
+ * @property selectedCampsiteIds Campsites included in this lottery, including other owners' accepted ones.
+ * @property otherCampsites Other owners' active campsites that can be invited (US 02.04.08).
+ * @property invitedCampsiteIds Other owners' campsites invited but not accepted yet.
  * @property registrationStart First day entrants can join.
  * @property registrationEnd Last day entrants can join (inclusive).
  * @property bookingStart First day winners can book.
@@ -62,6 +64,8 @@ data class LotteryEditState(
     val entrantCount: Int = 0,
     val campsites: List<Campsite> = emptyList(),
     val selectedCampsiteIds: Set<String> = emptySet(),
+    val otherCampsites: List<Campsite> = emptyList(),
+    val invitedCampsiteIds: Set<String> = emptySet(),
     val registrationStart: String = "",
     val registrationEnd: String = "",
     val bookingStart: String = "",
@@ -85,6 +89,7 @@ data class LotteryEditState(
  * @property loadCampsites Loads the signed-in owner's campsites.
  * @property zone Time zone used to turn chosen days into instants.
  * @property now The current time; replaced in tests.
+ * @property loadInvitableCampsites Loads other owners' active campsites that can be invited (US 02.04.08).
  */
 class LotteryEditController(
     private val lotteryId: String?,
@@ -92,6 +97,7 @@ class LotteryEditController(
     private val loadCampsites: suspend () -> List<Campsite>,
     private val zone: TimeZone = TimeZone.getDefault(),
     private val now: () -> Date = { Date() },
+    private val loadInvitableCampsites: suspend () -> List<Campsite> = { emptyList() },
 ) : ViewModel() {
     /** State that only this controller can change. */
     private val mutableState = MutableStateFlow(LotteryEditState(editing = lotteryId != null))
@@ -111,10 +117,18 @@ class LotteryEditController(
         request = viewModelScope.launch {
             mutableState.value = try {
                 val campsites = loadCampsites()
+                // Inviting is optional, so a failure here still lets the owner use their own campsites.
+                val others = try {
+                    loadInvitableCampsites()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    emptyList()
+                }
                 val lottery = lotteryId?.let { repository.getLottery(it) }
                 saved = lottery
                 if (lottery == null) {
-                    LotteryEditState(loading = false, campsites = campsites)
+                    LotteryEditState(loading = false, campsites = campsites, otherCampsites = others)
                 } else {
                     val lockReason = lockReason(lottery, now())
                     LotteryEditState(
@@ -127,6 +141,8 @@ class LotteryEditController(
                         message = lockReason,
                         campsites = campsites,
                         selectedCampsiteIds = lottery.campsiteIds.toSet(),
+                        otherCampsites = others,
+                        invitedCampsiteIds = lottery.invitedCampsiteIds.toSet(),
                         registrationStart = lottery.registrationStartAt.toDay(zone),
                         registrationEnd = lottery.registrationEndAt.toDay(zone, plusDays = -1),
                         bookingStart = lottery.bookingStartAt.toDay(zone),
@@ -149,6 +165,18 @@ class LotteryEditController(
         if (state.value.campsitesLocked) return
         edit(LotteryField.CAMPSITES) {
             copy(selectedCampsiteIds = if (id in selectedCampsiteIds) selectedCampsiteIds - id else selectedCampsiteIds + id)
+        }
+    }
+
+    /**
+     * Invites another owner's campsite, or withdraws the invitation (US 02.04.08). Accepted campsites
+     * are already in [LotteryEditState.selectedCampsiteIds] and stay there.
+     */
+    fun toggleInvite(id: String) {
+        val current = state.value
+        if (current.campsitesLocked || id in current.selectedCampsiteIds) return
+        edit(LotteryField.CAMPSITES) {
+            copy(invitedCampsiteIds = if (id in invitedCampsiteIds) invitedCampsiteIds - id else invitedCampsiteIds + id)
         }
     }
 
@@ -177,7 +205,10 @@ class LotteryEditController(
         val lottery = Lottery(
             id = lotteryId.orEmpty(),
             ownerId = "",
-            campsiteIds = current.selectedCampsiteIds.sorted(),
+            // Keep the saved order: once entrants join, the rules require the exact same list.
+            campsiteIds = old?.campsiteIds.orEmpty().filter { it in current.selectedCampsiteIds } +
+                (current.selectedCampsiteIds - old?.campsiteIds.orEmpty().toSet()).sorted(),
+            invitedCampsiteIds = current.invitedCampsiteIds.sorted(),
             registrationStartAt = instant(current.registrationStart, 0, old?.registrationStartAt),
             registrationEndAt = instant(current.registrationEnd, 1, old?.registrationEndAt),
             bookingStartAt = instant(current.bookingStart, 0, old?.bookingStartAt),
@@ -236,8 +267,8 @@ internal fun lockReason(lottery: Lottery, now: Date): String? = when {
 internal fun validateLottery(state: LotteryEditState, now: Date, zone: TimeZone): Map<LotteryField, String> = buildMap {
     when {
         state.selectedCampsiteIds.isEmpty() -> put(LotteryField.CAMPSITES, "Choose at least one campsite.")
-        state.selectedCampsiteIds.size > MAX_LOTTERY_CAMPSITES ->
-            put(LotteryField.CAMPSITES, "Choose at most $MAX_LOTTERY_CAMPSITES campsites.")
+        state.selectedCampsiteIds.size + state.invitedCampsiteIds.size > MAX_LOTTERY_CAMPSITES ->
+            put(LotteryField.CAMPSITES, "Choose at most $MAX_LOTTERY_CAMPSITES campsites, including invitations.")
     }
 
     val registrationOk = isDay(state.registrationStart) && isDay(state.registrationEnd)
