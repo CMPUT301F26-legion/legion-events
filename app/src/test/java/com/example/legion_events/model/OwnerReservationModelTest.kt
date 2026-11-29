@@ -55,30 +55,19 @@ class OwnerReservationModelTest {
         }
     }
 
-    @Test fun ownersCanAcceptOnlyUpcomingRequestsWithoutACancellation() {
-        val now = Timestamp(july4, 0)
-        assertTrue(booking(july4 + day, july4 + 2 * day, Reservation.STATUS_REQUESTED).canOwnerAccept(now))
-        assertFalse(booking(july4 + day, july4 + 2 * day).canOwnerAccept(now))
-        assertFalse(booking(july4 - 2 * day, july4, Reservation.STATUS_REQUESTED).canOwnerAccept(now))
-        assertFalse(booking(july4 + day, july4 + 2 * day, Reservation.STATUS_REQUESTED)
-            .copy(cancellationRequested = true).canOwnerAccept(now))
-    }
-
-    @Test fun acceptanceNoticeNamesTheCampsiteAndStay() {
+    @Test fun confirmedCancellationNoticeNamesTheCampsiteStayAndOptionalReason() {
         val stay = booking(july4, july4 + 3 * day)
-        assertEquals("The owner confirmed your reservation at Two Jack Lakeside for Jul 4, 2027 to Jul 7, 2027.",
-            acceptanceNotice(stay, "Two Jack Lakeside"))
-        assertEquals("The owner confirmed your reservation for Jul 4, 2027 to Jul 7, 2027.", acceptanceNotice(stay, " "))
-    }
-
-    @Test fun rejectionNoticeNamesTheCampsiteStayAndOptionalReason() {
-        val stay = booking(july4, july4 + 3 * day)
-        assertEquals("The owner rejected your reservation at Two Jack Lakeside for Jul 4, 2027 to Jul 7, 2027. " +
+        assertEquals("The owner cancelled your reservation at Two Jack Lakeside for Jul 4, 2027 to Jul 7, 2027. " +
             "Reason: Fire ban", rejectionNotice(stay, "Two Jack Lakeside", "Fire ban"))
-        assertEquals("The owner rejected your reservation for Jul 4, 2027 to Jul 7, 2027.",
+        assertEquals("The owner cancelled your reservation for Jul 4, 2027 to Jul 7, 2027.",
             rejectionNotice(stay, null, null))
-        assertEquals("The owner rejected your reservation for Jul 4, 2027 to Jul 7, 2027.",
+        assertEquals("The owner cancelled your reservation for Jul 4, 2027 to Jul 7, 2027.",
             rejectionNotice(stay, " ", " "))
+    }
+
+    @Test fun anUnconfirmedRequestStillReceivesARejectionNotice() {
+        assertEquals("The owner rejected your reservation for Jul 4, 2027 to Jul 5, 2027.",
+            rejectionNotice(booking(status = Reservation.STATUS_REQUESTED), null, null))
     }
 
     @Test fun rejectionNoticeStaysWithinTheNoticeLimit() {

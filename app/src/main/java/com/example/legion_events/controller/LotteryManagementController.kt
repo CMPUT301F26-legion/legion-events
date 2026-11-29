@@ -97,14 +97,17 @@ data class LotteryManagementState(
  * Loads one lottery and its waiting list for S16.
  * @property lotteryId The lottery to manage.
  * @property repository Reads the lottery and its waitlist.
- * @property loadCampsites Loads the owner's campsites, used only for the display name.
+ * @property loadCampsites Loads campsites used only for the display name.
  * @property now The current time; replaced in tests.
+ * @property userId The signed-in owner. A co-owner of a shared lottery (US 02.04.08) can view it,
+ *   but only its host can edit it or end registration. Null treats the viewer as the host.
  */
 class LotteryManagementController(
     private val lotteryId: String,
     private val repository: LotteryRepository,
     private val loadCampsites: suspend () -> List<Campsite>,
     private val now: () -> Date = { Date() },
+    private val userId: String? = null,
 ) : ViewModel() {
     /** State that only this controller can change. */
     private val mutableState = MutableStateFlow(LotteryManagementState())
@@ -139,6 +142,7 @@ class LotteryManagementController(
                     Result.failure(error)
                 }
                 val time = now()
+                val host = userId == null || lottery.isHost(userId)
                 val all = entries.getOrDefault(emptyList())
                 // After the draw nobody is "joined" any more: the waiting list shows who was not picked.
                 val waiting = if (lottery.winnersDrawn) STATUS_LOST else WaitlistEntrant.STATUS_JOINED
@@ -147,12 +151,13 @@ class LotteryManagementController(
                     lottery = lottery,
                     title = lotteryTitle(lottery, names),
                     badge = lotteryBadge(lottery, time.time),
-                    editBlockedReason = lockReason(lottery, time),
+                    editBlockedReason = if (host) lockReason(lottery, time) else
+                        "Another owner hosts this shared lottery, so only they can edit it.",
                     waitlist = waitlistRows(all, waiting),
                     winners = waitlistRows(all, STATUS_WON),
                     waitlistError = if (entries.isFailure) "Could not load the waiting list. Tap Retry to try again." else null,
                     tab = tab,
-                    canEndRegistration = !lottery.winnersDrawn && !time.before(lottery.registrationStartAt.toDate()) &&
+                    canEndRegistration = host && !lottery.winnersDrawn && !time.before(lottery.registrationStartAt.toDate()) &&
                         time.before(lottery.registrationEndAt.toDate()),
                 )
             } catch (cancelled: CancellationException) {

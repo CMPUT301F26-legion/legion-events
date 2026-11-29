@@ -55,6 +55,22 @@ class CampsiteSearchTest {
         compose.onNodeWithText("Pine Ridge").assertIsDisplayed()
     }
 
+    /** Location and group size filter the listings (US 01.01.02). */
+    @Test fun locationAndGuestFieldsFilterListings() {
+        openSearch()
+        compose.onNodeWithText("Available at").assertIsDisplayed()
+        compose.onNodeWithText("Location").performTextInput("jasper")
+        compose.onNodeWithText("Spruce Creek").assertIsDisplayed()
+        compose.onNodeWithText("Pine Ridge").assertDoesNotExist()
+        compose.onNodeWithText("Location").performTextClearance()
+        compose.onNodeWithText("Guests").performTextInput("6")
+        compose.onNodeWithText("Pine Ridge").assertIsDisplayed()
+        compose.onNodeWithText("Spruce Creek").assertDoesNotExist()
+        compose.onNodeWithText("Guests").performTextClearance()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Spruce Creek"))
+        compose.onNodeWithText("Spruce Creek").assertIsDisplayed()
+    }
+
     private fun openSearch() {
         lateinit var onboarding: OnboardingController
         compose.runOnUiThread {

@@ -1,7 +1,7 @@
 /*
  * Lottery.kt
  *
- * Purpose: An owner's lottery stored at `lotteries/{id}`.
+ * Purpose: A lottery stored at `lotteries/{id}`, possibly offering several owners' campsites.
  * Role: Model in MVC; shared by owner lottery screens, waitlists, and the draw worker.
  * Outstanding issues: None.
  */
@@ -30,6 +30,9 @@ const val MAX_LOTTERY_CAMPSITES = 8
  * @property entrantCount Entrants currently on the waitlist; maintained by joining and leaving.
  * @property status `open` until the draw changes it.
  * @property winnersDrawn Whether winners have been drawn; set once so the draw never runs twice.
+ * @property ownerIds The host plus the owner of every campsite in [campsiteIds] (US 02.04.08).
+ *   Lotteries saved before shared lotteries existed have only [ownerId].
+ * @property invitedCampsiteIds Other owners' campsites the host invited that are not accepted yet (US 02.04.08).
  */
 data class Lottery(
     val id: String,
@@ -44,4 +47,24 @@ data class Lottery(
     val entrantCount: Int = 0,
     val status: String = "open",
     val winnersDrawn: Boolean = false,
-)
+    val ownerIds: List<String> = listOf(ownerId),
+    val invitedCampsiteIds: List<String> = emptyList(),
+) {
+    /** Whether [userId] created this lottery and therefore edits, closes, and draws it. */
+    fun isHost(userId: String): Boolean = ownerId == userId
+
+    /** Whether [userId] offers a campsite in this lottery as its host or an accepted co-owner. */
+    fun isOwner(userId: String): Boolean = userId in ownerIds
+}
+
+/**
+ * A host's invitation to offer one of the signed-in owner's campsites in their lottery (US 02.04.08).
+ * @property lottery The inviting lottery.
+ * @property campsiteId The invited campsite, owned by the signed-in user.
+ * @property campsiteName The invited campsite's name, for display.
+ */
+data class LotteryInvitation(val lottery: Lottery, val campsiteId: String, val campsiteName: String) {
+    /** Whether the rules still allow accepting: open, not drawn, nobody joined, and registration not closed. */
+    fun canAccept(at: Timestamp): Boolean = lottery.status == "open" && !lottery.winnersDrawn &&
+        lottery.entrantCount == 0 && at < lottery.registrationEndAt
+}
