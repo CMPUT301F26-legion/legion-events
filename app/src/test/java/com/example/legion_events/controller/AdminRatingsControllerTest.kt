@@ -86,6 +86,44 @@ class AdminRatingsControllerTest {
         assertEquals(3, controller.state.value.rows.size)
     }
 
+    /** Removing a review keeps the score and the row, and clears only the text (US 03.10.01). */
+    @Test fun removeReviewKeepsTheScore() = runTest(dispatcher) {
+        val ratings = FakeAdminRatingRepository()
+        val controller = controller(ratings)
+        assertEquals("Rude owner, avoid", controller.state.value.rows.first().rating.review)
+        controller.requestRemoveReview("lake_john")
+        assertTrue(controller.state.value.reviewOnly)
+        controller.confirmRemove()
+        runCurrent()
+        with(controller.state.value) {
+            assertEquals(listOf("lake_john"), ratings.reviewsRemoved)
+            assertTrue(ratings.removed.isEmpty())
+            assertEquals(3, rows.size)
+            assertNull(rows.first().rating.review)
+            assertEquals(1, rows.first().rating.score)
+            assertEquals("Removed John Roe's review of Two Jack Lakeside.", result)
+        }
+    }
+
+    /** A rating without a review cannot have its review removed. */
+    @Test fun removeReviewNeedsAReview() = runTest(dispatcher) {
+        val controller = controller()
+        controller.requestRemoveReview("pine_jane")
+        assertNull(controller.state.value.confirming)
+    }
+
+    /** A failed review removal keeps the review and names what failed. */
+    @Test fun failedReviewRemovalKeepsTheReview() = runTest(dispatcher) {
+        val ratings = FakeAdminRatingRepository()
+        val controller = controller(ratings)
+        ratings.failure = IllegalStateException("offline")
+        controller.requestRemoveReview("lake_john")
+        controller.confirmRemove()
+        runCurrent()
+        assertEquals("Could not remove the review. Check your connection and retry.", controller.state.value.actionError)
+        assertEquals("Rude owner, avoid", controller.state.value.rows.first().rating.review)
+    }
+
     /** An unknown key opens no confirmation. */
     @Test fun unknownRatingIsIgnored() = runTest(dispatcher) {
         val controller = controller()

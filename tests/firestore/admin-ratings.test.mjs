@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { collection, deleteDoc, doc, getDocs, setDoc, serverTimestamp, setLogLevel } from 'firebase/firestore';
+import { collection, deleteDoc, deleteField, doc, getDocs, setDoc, serverTimestamp, setLogLevel, updateDoc } from 'firebase/firestore';
 
 const endpoint = process.env.FIRESTORE_EMULATOR_HOST;
 assert.ok(endpoint, 'Set FIRESTORE_EMULATOR_HOST to run the rules tests.');
@@ -49,4 +49,14 @@ test('an admin can list every rating and delete one', async () => {
 test("another entrant cannot delete someone else's rating", async () => {
   await seed('ratings/camp_rater2', { campsiteId: 'camp', userId: 'rater', score: 2, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
   await assertFails(deleteDoc(doc(db('other'), 'ratings/camp_rater2')));
+});
+
+test('an admin can remove only a review; other edits by the admin are refused', async () => {
+  await seed('ratings/camp_reviewer', { campsiteId: 'camp', userId: 'reviewer', score: 4, review: 'Spam link',
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+  const ref = doc(db('admin'), 'ratings/camp_reviewer');
+  await assertFails(updateDoc(ref, { score: 1, updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(ref, { review: 'Edited by admin', updatedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(ref, { review: deleteField(), updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(db('other'), 'ratings/camp_reviewer'), { review: deleteField(), updatedAt: serverTimestamp() }));
 });

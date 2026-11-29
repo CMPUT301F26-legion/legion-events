@@ -1,8 +1,8 @@
 /*
  * AdminRatingsNavigationTest.kt
  *
- * Purpose: Intent tests for the S19 Ratings tab: list every campsite rating and remove one after
- *   confirming (US 03.09.01).
+ * Purpose: Intent tests for the S19 Ratings tab: list every campsite rating and review, and remove a
+ *   rating (US 03.09.01) or only its review (US 03.10.01) after confirming.
  * Role: Drives the real router and screens with in-memory repositories; no Firebase data changes.
  * Outstanding issues: None.
  */
@@ -57,8 +57,11 @@ class AdminRatingsNavigationTest {
     }
 
     private val ratings = object : AdminRatingRepository {
-        var all = listOf(Rating("lake", "jill", 1), Rating("pine", "jane", 5))
+        var all = listOf(Rating("lake", "jill", 1), Rating("pine", "jane", 5, review = "Spam link here"))
         override suspend fun getRatings() = all
+        override suspend fun removeReview(campsiteId: String, userId: String) {
+            all = all.map { if (it.campsiteId == campsiteId && it.userId == userId) it.copy(review = null) else it }
+        }
         override suspend fun removeRating(campsiteId: String, userId: String) {
             all = all.filterNot { it.campsiteId == campsiteId && it.userId == userId }
         }
@@ -69,7 +72,7 @@ class AdminRatingsNavigationTest {
     fun browseAndRemoveRating() {
         open()
         compose.onNodeWithText("Ratings").performClick()
-        waitFor("Campsite ratings")
+        waitFor("Ratings and reviews")
         compose.onNodeWithText("Two Jack Lakeside").assertIsDisplayed()
         compose.onNodeWithText("By Jill Poe · Time unknown").assertIsDisplayed()
         compose.onNodeWithText("Pine Ridge").assertIsDisplayed()
@@ -85,6 +88,21 @@ class AdminRatingsNavigationTest {
         waitFor("Removed Jill Poe's rating of Two Jack Lakeside.")
         compose.runOnIdle { assertEquals(listOf("pine"), ratings.all.map { it.campsiteId }) }
         compose.onNodeWithText("By Jill Poe · Time unknown").assertDoesNotExist()
+    }
+
+    /** Remove only a review; the score stays listed (US 03.10.01). */
+    @Test
+    fun removeReviewKeepsScore() {
+        open()
+        compose.onNodeWithText("Ratings").performClick()
+        waitFor("“Spam link here”")
+        compose.onNodeWithText("Remove review").performClick()
+        waitFor("Remove this review?")
+        compose.onNodeWithText("Remove").performClick()
+        waitFor("Removed Jane Doe's review of Pine Ridge.")
+        compose.onNodeWithText("“Spam link here”").assertDoesNotExist()
+        compose.onNodeWithText("Pine Ridge").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(listOf(null, null), ratings.all.map { it.review }) }
     }
 
     /** Opens the app as an admin, already on S19. */

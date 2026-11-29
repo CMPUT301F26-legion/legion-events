@@ -1,17 +1,19 @@
 /*
  * FirebaseAdminRatingRepository.kt
  *
- * Purpose: Firestore implementation of the S19 Ratings tab (US 03.09.01).
+ * Purpose: Firestore implementation of the S19 Ratings tab (US 03.09.01, 03.10.01).
  * Role: Data layer in MVC; reads every `ratings/{campsiteId}_{userId}` document and deletes one,
- *   which the security rules allow for the rater or an admin.
+ *   which the security rules allow for an admin, or only the review field.
  * Outstanding issues: Campsite `ratingAverage` and `ratingCount` are not recalculated after a
  *   removal, because only trusted backend aggregation may change them (see SCHEMA.md).
  */
 package com.example.legion_events.data
 
+import com.example.legion_events.model.MAX_REVIEW_LENGTH
 import com.example.legion_events.model.Rating
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.tasks.await
 
@@ -29,6 +31,11 @@ class FirebaseAdminRatingRepository(private val firestore: FirebaseFirestore) : 
         firestore.collection(RATINGS).document("${campsiteId}_$userId").delete().await()
     }
 
+    override suspend fun removeReview(campsiteId: String, userId: String) {
+        firestore.collection(RATINGS).document("${campsiteId}_$userId")
+            .update(mapOf("review" to FieldValue.delete(), "updatedAt" to FieldValue.serverTimestamp())).await()
+    }
+
     companion object {
         private const val RATINGS = "ratings"
 
@@ -42,5 +49,6 @@ internal fun DocumentSnapshot.toRatingOrNull(): Rating? {
     val campsiteId = getString("campsiteId") ?: return null
     val userId = getString("userId") ?: return null
     val score = getLong("score")?.toInt()?.takeIf { it in 1..5 } ?: return null
-    return Rating(campsiteId, userId, score, getTimestamp("createdAt"), getTimestamp("updatedAt"))
+    val review = getString("review")?.takeIf { it.isNotBlank() && it.length <= MAX_REVIEW_LENGTH }
+    return Rating(campsiteId, userId, score, getTimestamp("createdAt"), getTimestamp("updatedAt"), review)
 }
