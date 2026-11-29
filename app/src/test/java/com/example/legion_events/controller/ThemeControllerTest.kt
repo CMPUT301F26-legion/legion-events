@@ -55,6 +55,21 @@ class ThemeControllerTest {
         assertTrue(ThemePreferences(preferences).accessibility().colorBlind)
     }
 
+    /** Control size scales dp but not sp; text size scales only sp (WOW-01). */
+    @Test fun accessibleDensitySeparatesTextFromControls() {
+        val device = androidx.compose.ui.unit.Density(2f, 1.1f)
+        fun pxPerSp(d: androidx.compose.ui.unit.Density) = d.density * d.fontScale
+        val controls = com.example.legion_events.ui.theme.accessibleDensity(device, AccessibilitySettings(controlSize = ControlSize.LARGE))
+        assertEquals(2.6f, controls.density, 0.0001f)
+        assertEquals(pxPerSp(device), pxPerSp(controls), 0.0001f)
+        val text = com.example.legion_events.ui.theme.accessibleDensity(device, AccessibilitySettings(textSize = TextSize.EXTRA_LARGE))
+        assertEquals(2f, text.density, 0.0001f)
+        assertEquals(pxPerSp(device) * 1.5f, pxPerSp(text), 0.0001f)
+        val both = com.example.legion_events.ui.theme.accessibleDensity(device, AccessibilitySettings(true, TextSize.LARGE, ControlSize.LARGE))
+        assertEquals(pxPerSp(device) * 1.25f, pxPerSp(both), 0.0001f)
+        assertEquals(listOf(48, 56), ControlSize.entries.map { it.minTouchTargetDp })
+    }
+
     @Test fun sizesGrowInOrder() {
         assertEquals(listOf(1f, 1.25f, 1.5f), TextSize.entries.map { it.scale })
         assertEquals(listOf(1f, 1.3f), ControlSize.entries.map { it.scale })

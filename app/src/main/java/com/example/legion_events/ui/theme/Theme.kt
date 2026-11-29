@@ -9,6 +9,7 @@ package com.example.legion_events.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -17,6 +18,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import com.example.legion_events.model.AccessibilitySettings
 
@@ -114,11 +116,25 @@ fun appColorScheme(darkTheme: Boolean, colorBlind: Boolean): ColorScheme = when 
 private val LocalBaseDensity = staticCompositionLocalOf<Density?> { null }
 
 /**
+ * Returns the density that applies text size and control size (WOW-01).
+ *
+ * Text size multiplies the device's font scale, so only text grows. Control size multiplies density,
+ * which enlarges every dp size (buttons, switches, fields, icons, spacing); the font scale is divided by
+ * the same amount, so text stays the size Text size chose.
+ *
+ * @param base The device's own density and font scale.
+ * @param settings The accessibility choices.
+ * @return A density where 1 sp is `textSize.scale` times the device's, and 1 dp is `controlSize.scale` times.
+ */
+fun accessibleDensity(base: Density, settings: AccessibilitySettings): Density {
+    val control = settings.controlSize.scale
+    return Density(base.density * control, base.fontScale * settings.textSize.scale / control)
+}
+
+/**
  * Applies one palette, text size, and control size to every screen below it.
  * Components read MaterialTheme.colorScheme so they adapt without their own mode checks.
- *
- * Text size multiplies the device's font scale. Control size multiplies density, which enlarges every dp
- * size (buttons, fields, icons, spacing); the font scale is divided by the same amount so text is unchanged.
+ * Control size also raises Material's minimum tap area for every button, switch, checkbox, and radio button.
  *
  * @param darkTheme Selected appearance; defaults to the device mode for previews and standalone use.
  * @param accessibility Color blind, text size, and control size choices (WOW-01).
@@ -131,9 +147,11 @@ fun LegioneventsTheme(
     content: @Composable () -> Unit,
 ) {
     val base = LocalBaseDensity.current ?: LocalDensity.current
-    val control = accessibility.controlSize.scale
-    val density = Density(base.density * control, base.fontScale * accessibility.textSize.scale / control)
-    CompositionLocalProvider(LocalBaseDensity provides base, LocalDensity provides density) {
+    CompositionLocalProvider(
+        LocalBaseDensity provides base,
+        LocalDensity provides accessibleDensity(base, accessibility),
+        LocalMinimumInteractiveComponentSize provides accessibility.controlSize.minTouchTargetDp.dp,
+    ) {
         MaterialTheme(
             colorScheme = appColorScheme(darkTheme, accessibility.colorBlind),
             typography = Typography,

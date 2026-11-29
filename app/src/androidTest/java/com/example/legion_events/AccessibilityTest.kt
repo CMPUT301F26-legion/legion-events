@@ -122,6 +122,34 @@ class AccessibilityTest {
         }
     }
 
+    /** Large controls makes buttons visibly bigger and leaves text alone; Large text does the opposite. */
+    @Test fun largeControlsGrowButtonsButNotText() {
+        val theme = ThemeController(ThemePreferences(preferences))
+        compose.setContent {
+            val accessibility by theme.accessibility.collectAsStateWithLifecycle()
+            LegioneventsTheme(darkTheme = false, accessibility = accessibility) {
+                androidx.compose.foundation.layout.Column {
+                    androidx.compose.material3.Text("Sample text")
+                    androidx.compose.material3.Button(onClick = {}) { androidx.compose.material3.Text("Sample button") }
+                }
+            }
+        }
+        fun height(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.height
+        fun buttonHeight() = compose.onNode(hasClickAction() and hasText("Sample button")).fetchSemanticsNode().boundsInRoot.height
+        compose.waitForIdle()
+        val text = height("Sample text")
+        val button = buttonHeight()
+
+        compose.runOnUiThread { theme.setAccessibility(AccessibilitySettings(controlSize = ControlSize.LARGE)) }
+        compose.waitForIdle()
+        assertEquals("Large controls must not change text", text, height("Sample text"), 1f)
+        assertTrue("Large controls must make buttons at least 25% taller", buttonHeight() >= button * 1.25f)
+
+        compose.runOnUiThread { theme.setAccessibility(AccessibilitySettings(textSize = TextSize.EXTRA_LARGE)) }
+        compose.waitForIdle()
+        assertTrue("Extra large text must grow text", height("Sample text") >= text * 1.4f)
+    }
+
     @Test fun colorBlindPalettesAvoidGreenAndRedAndStayReadable() {
         for (dark in listOf(false, true)) {
             val normal = appColorScheme(dark, colorBlind = false)
