@@ -123,7 +123,8 @@ fun ProfileScreen(
         AlertDialog(
             onDismissRequest = onCancelDelete,
             title = { Text("Delete your profile?") },
-            text = { Text("Your profile will be removed. This cannot be undone.") },
+            text = { Text("You will leave your waiting lists, decline unanswered lottery wins, and cancel upcoming stays. " +
+                "Your profile will be removed. This cannot be undone.") },
             confirmButton = {
                 TextButton(onClick = onConfirmDelete) { Text("Delete", color = MaterialTheme.colorScheme.error) }
             },

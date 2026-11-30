@@ -5,8 +5,8 @@
  *   01.07.03, 01.08.01, 01.08.02, 01.10.01), including profile images.
  * Role: Data layer (MVC model access). Lets ProfileController work without depending on Firebase,
  *   so it can be tested with a fake.
- * Outstanding issues: deleteProfile() does not yet remove the user's waitlist entries or
- *   reservations; that needs WaitlistEntry (Person 5).
+ * Outstanding issues: deleteProfile() removes only the profile and its photo; AccountCleanup releases the
+ *   user's waiting lists, offers, and upcoming stays first.
  */
 package com.example.legion_events.data
 
