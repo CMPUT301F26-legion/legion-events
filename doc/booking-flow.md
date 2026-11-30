@@ -133,8 +133,8 @@ confirming worker is operational. PR 2 delivers processing and its runner/schedu
 PR 3 connects selection/review/policy acceptance; PR 4 completes status, Inbox, and
 end-to-end recovery. Deploy compatible rules and worker before enabling submission.
 
-The current class relationships are in [the UML diagram](uml/booking_contracts.svg)
-([editable source](uml/booking_contracts.dot)).
+The current class relationships are in [the UML diagram](uml/booking_flow.png)
+([editable source](uml/booking_flow.dot)).
 
 Local checks:
 

@@ -73,7 +73,7 @@ writes privileged. No rules or Android contracts are changed here. The confirmat
 notice is stored now; displaying/opening that notice in the Android Inbox is PR 4.
 This worker does not send confirmation email or confirmation FCM messages.
 
-Class relationships: [UML](uml/booking_worker.svg), [editable source](uml/booking_worker.dot).
+Class relationships: [UML](uml/lottery_worker.png), [editable source](uml/lottery_worker.dot).
 
 ## Commands and local verification
 
