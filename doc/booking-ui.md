@@ -59,7 +59,7 @@ Listeners stop when the screen pauses. Reload reconnects a failed listener.
 Confirmed requests open the saved receipt; the confirmation Inbox item opens the
 existing booking-details screen.
 
-Class relationships: [UML](uml/booking_ui.svg), [editable source](uml/booking_ui.dot).
+Class relationships: [UML](uml/booking_flow.png), [editable source](uml/booking_flow.dot).
 
 ## Demo setup
 
