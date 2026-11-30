@@ -35,7 +35,7 @@ data class NoticeTarget(val id: String, val label: String, val entrantCount: Int
  * What S18 shows.
  * @property loading Whether lotteries and sent notices are loading.
  * @property error Why they could not be loaded, or null.
- * @property targets The owner's lotteries.
+ * @property targets The owner's lotteries not drawn yet; a drawn lottery has nobody left waiting.
  * @property selectedLotteryId Lottery chosen to receive the notice, or null.
  * @property message The notice being written.
  * @property messageError Why the notice cannot be sent, or null.
@@ -85,12 +85,14 @@ class OwnerNoticesController(
                     val sites = async { loadCampsites().associate { it.id to it.name } }
                     val sent = async { notices.getSentNotices() }
                     val names = sites.await()
-                    val targets = owned.await().sortedByDescending { it.registrationEndAt }.map { lottery ->
-                        NoticeTarget(lottery.id,
-                            lottery.campsiteIds.mapNotNull(names::get).joinToString().ifEmpty { "Lottery" },
-                            lottery.entrantCount)
+                    val all = owned.await()
+                    // Every lottery keeps its name for the sent list, even after its draw.
+                    val labels = all.associate { lottery ->
+                        lottery.id to lottery.campsiteIds.mapNotNull(names::get).joinToString().ifEmpty { "Lottery" }
                     }
-                    val labels = targets.associate { it.id to it.label }
+                    // A draw moves every entrant to won or lost, so a drawn lottery has nobody left to notify.
+                    val targets = all.filterNot { it.winnersDrawn }.sortedByDescending { it.registrationEndAt }
+                        .map { NoticeTarget(it.id, labels.getValue(it.id), it.entrantCount) }
                     val selected = state.value.selectedLotteryId?.takeIf { id -> targets.any { it.id == id } }
                         ?: targets.firstOrNull()?.id
                     mutableState.value = state.value.copy(loading = false, targets = targets,

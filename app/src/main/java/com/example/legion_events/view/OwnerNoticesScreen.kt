@@ -118,7 +118,7 @@ private fun NoticeForm(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (state.targets.isEmpty()) {
-            Text("You have no lotteries yet. Create one in the Lotteries tab first.",
+            Text("No lottery has an open waiting list. Create one in the Lotteries tab first.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             return
         }
