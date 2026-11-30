@@ -1,4 +1,11 @@
-/* ReservationFormatTest.kt: stay dates keep their UTC calendar day in any device time zone. */
+/*
+ * ReservationFormatTest.kt
+ *
+ * Purpose: Unit tests for ReservationFormat: stay dates keep their UTC calendar day in any device time
+ *   zone, and event times use the device time zone.
+ * Role: Tests the view formatting helpers on the JVM.
+ * Outstanding issues: None.
+ */
 package com.example.legion_events.view
 
 import com.google.firebase.Timestamp

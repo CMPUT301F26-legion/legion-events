@@ -1,4 +1,10 @@
-/* Tests offer access and decline decisions without connecting to a Firebase project. */
+/*
+ * FirebaseOfferRepositoryTest.kt
+ *
+ * Purpose: Unit tests for FirebaseOfferRepository: offer access, validation, and decline decisions.
+ * Role: Tests the repository with mocked SDK boundaries and a fixed deadline clock, without a Firebase project.
+ * Outstanding issues: None.
+ */
 package com.example.legion_events.data
 
 import android.util.SparseArray

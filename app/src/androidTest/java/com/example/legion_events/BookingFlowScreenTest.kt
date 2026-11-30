@@ -1,4 +1,11 @@
-/* BookingFlowScreenTest.kt: exercises real Compose controls and the controller using synthetic data only. */
+/*
+ * BookingFlowScreenTest.kt
+ *
+ * Purpose: Verify the S08 booking flow: choosing dates, accepting policies, reviewing, and submitting
+ *   (US 01.04.01, 01.04.02, 02.11.01).
+ * Role: Android UI tests that drive real Compose controls and BookingFlowController with synthetic data only.
+ * Outstanding issues: None.
+ */
 package com.example.legion_events
 
 import android.graphics.Bitmap

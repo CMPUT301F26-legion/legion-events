@@ -1,4 +1,11 @@
-/* Tests foreground deadline changes, retry, and lifecycle cancellation with synthetic lotteries. */
+/*
+ * LocalLotteryDrawControllerTest.kt
+ *
+ * Purpose: Unit tests for LocalLotteryDrawController: deadline changes, retries, and lifecycle
+ *   cancellation.
+ * Role: Tests the foreground draw trigger with synthetic lotteries, without Firebase or a running activity.
+ * Outstanding issues: None.
+ */
 package com.example.legion_events.controller
 
 import com.example.legion_events.data.LocalLotteryDrawRepository

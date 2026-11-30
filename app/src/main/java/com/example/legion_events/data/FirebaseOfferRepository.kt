@@ -1,4 +1,10 @@
-/* Firebase access for the signed-in entrant's booking offers and decline actions. */
+/*
+ * FirebaseOfferRepository.kt
+ *
+ * Purpose: Firebase access for the signed-in entrant's booking offers and decline actions (US 01.04.03).
+ * Role: Data layer in MVC; Firestore implementation of OfferRepository.
+ * Outstanding issues: None.
+ */
 package com.example.legion_events.data
 
 import com.example.legion_events.model.BookingOffer

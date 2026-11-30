@@ -1,3 +1,11 @@
+/*
+ * LocalBookingControllerTest.kt
+ *
+ * Purpose: Unit tests for LocalBookingController: foreground polling, backoff, account changes, and
+ *   failure handling.
+ * Role: Tests the controller with a fake LocalBookingRepository and a test dispatcher.
+ * Outstanding issues: None.
+ */
 package com.example.legion_events.controller
 
 import androidx.lifecycle.ViewModelProvider

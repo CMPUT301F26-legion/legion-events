@@ -1,4 +1,10 @@
-/* Foreground owner-side booking automation using the ordinary authenticated Android SDK. */
+/*
+ * LocalBookingRepository.kt
+ *
+ * Purpose: Foreground owner-side booking automation using the ordinary authenticated Android SDK.
+ * Role: Data layer in MVC; defines LocalBookingRepository and its Firestore implementation used by LocalBookingController.
+ * Outstanding issues: None.
+ */
 package com.example.legion_events.data
 
 import com.example.legion_events.model.bookingNightKeys

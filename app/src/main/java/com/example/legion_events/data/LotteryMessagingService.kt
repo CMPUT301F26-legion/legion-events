@@ -1,4 +1,10 @@
-/* Receives lottery push messages and updates the profile's FCM registration. */
+/*
+ * LotteryMessagingService.kt
+ *
+ * Purpose: Receives lottery push messages and updates the profile's FCM registration.
+ * Role: Data layer service; shows win and loss notifications (US 01.03.01, 01.03.02) for the signed-in account only.
+ * Outstanding issues: None.
+ */
 package com.example.legion_events.data
 
 import android.Manifest
