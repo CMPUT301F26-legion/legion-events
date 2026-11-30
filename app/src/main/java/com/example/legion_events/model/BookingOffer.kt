@@ -1,4 +1,10 @@
-/* Booking-offer data shared by lottery results and the offer-decline flow. */
+/*
+ * BookingOffer.kt
+ *
+ * Purpose: Booking-offer data shared by lottery results and the offer-decline flow.
+ * Role: Model in MVC; represents an offers/{id} document without Firebase operations.
+ * Outstanding issues: None.
+ */
 package com.example.legion_events.model
 
 import com.google.firebase.Timestamp

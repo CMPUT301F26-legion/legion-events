@@ -1,4 +1,11 @@
-/* Offer UI tests inject every repository; no Firebase accounts or documents are changed. */
+/*
+ * BookingOfferNavigationTest.kt
+ *
+ * Purpose: Verify booking offers through the Lotteries and Inbox routes: opening, declining, expiry,
+ *   failures, and refresh (US 01.03.01, 01.03.02, 01.04.03).
+ * Role: Android UI tests through AppNavigation; every repository is injected, so no Firebase data changes.
+ * Outstanding issues: None.
+ */
 package com.example.legion_events
 
 import android.graphics.Bitmap

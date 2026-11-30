@@ -1,4 +1,10 @@
-/* Repository contract for reading and declining the signed-in entrant's booking offers. */
+/*
+ * OfferRepository.kt
+ *
+ * Purpose: Repository contract for reading and declining the signed-in entrant's booking offers.
+ * Role: Data contract in MVC; separates offer controllers from Firebase.
+ * Outstanding issues: None.
+ */
 package com.example.legion_events.data
 
 import com.example.legion_events.model.BookingOffer

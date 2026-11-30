@@ -3,7 +3,8 @@
  *
  * Purpose: "Coming soon" page for screens that have a route but are not built yet.
  * Role: View in MVC, used by AppNavigation's navigation skeleton.
- * Outstanding issues: Temporary: each placeholder is removed as its owner builds the real screen.
+ * Outstanding issues: None; every screen is built, so no route uses it now, but AppNavigation keeps it
+ *   for routes added before their screens.
  */
 package com.example.legion_events.view
 

@@ -4,7 +4,7 @@
  * Purpose: S18 owner notices: send a notice to a lottery's waitlist and list sent notices
  *   (US 02.10.01, 02.10.02).
  * Role: Controller in MVC; OwnerNoticesScreen renders its state and OwnerNoticeRepository saves notices.
- * Outstanding issues: Messaging individual booked entrants (US 02.12.01) is a later part.
+ * Outstanding issues: None; owners message individual booked entrants from S17 (US 02.12.01).
  */
 package com.example.legion_events.controller
 

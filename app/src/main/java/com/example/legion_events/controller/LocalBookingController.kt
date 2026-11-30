@@ -1,4 +1,11 @@
-/* Runs booking automation only during an authenticated foreground session. */
+/*
+ * LocalBookingController.kt
+ *
+ * Purpose: Runs owner-side booking automation only during an authenticated foreground session,
+ *   rechecking when an owned reservation changes and otherwise polling with backoff.
+ * Role: Controller in MVC; drives LocalBookingRepository and exposes its failures to the UI.
+ * Outstanding issues: None.
+ */
 package com.example.legion_events.controller
 
 import android.util.Log

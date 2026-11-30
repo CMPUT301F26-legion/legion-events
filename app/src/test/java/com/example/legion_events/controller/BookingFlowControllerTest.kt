@@ -1,4 +1,11 @@
-/* BookingFlowControllerTest.kt: explicit review, changed policies, rollout, retries, and saved-state recovery. */
+/*
+ * BookingFlowControllerTest.kt
+ *
+ * Purpose: Unit tests for BookingFlowController: explicit review, changed policies, rollout, retries,
+ *   and saved-state recovery.
+ * Role: Tests the controller with fake repositories, so no Firebase access is needed.
+ * Outstanding issues: None.
+ */
 package com.example.legion_events.controller
 
 import androidx.lifecycle.SavedStateHandle

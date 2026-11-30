@@ -3,7 +3,7 @@
  *
  * Purpose: S19 campsite details for an admin, with Remove listing and a confirmation (US 03.01.01).
  * Role: View in MVC; renders AdminCampsiteState and forwards input to AdminCampsiteController.
- * Outstanding issues: Remove image (US 03.03.01) is added by the admin images part.
+ * Outstanding issues: None; campsite images are removed from the S19 Images tab (US 03.03.01).
  */
 package com.example.legion_events.view
 

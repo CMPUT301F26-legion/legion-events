@@ -1,4 +1,11 @@
-/* Offer state tests use fake repository responses, not Firebase users or documents. */
+/*
+ * BookingOfferControllerTest.kt
+ *
+ * Purpose: Unit tests for BookingOfferController: confirmed declines, expiry, failure recovery, and
+ *   ViewModel cancellation.
+ * Role: Tests the controller with fake OfferRepository responses, so no Firebase access is needed.
+ * Outstanding issues: None.
+ */
 package com.example.legion_events.controller
 
 import androidx.lifecycle.ViewModelProvider

@@ -1,3 +1,10 @@
+/*
+ * Photo.kt
+ *
+ * Purpose: Represent a compressed campsite or profile image stored in a Firestore photo document.
+ * Role: Model in MVC; read and written by the campsite, profile, and admin image repositories.
+ * Outstanding issues: None.
+ */
 package com.example.legion_events.model
 
 /**

@@ -1,4 +1,11 @@
-/* BookingSelectionTest.kt: real gaps, occupied nights, checkout boundaries, UTC dates, and CAD totals. */
+/*
+ * BookingSelectionTest.kt
+ *
+ * Purpose: Unit tests for booking selection: gaps, occupied nights, checkout boundaries, UTC dates,
+ *   and CAD totals.
+ * Role: Tests the model with synthetic dates; no Android or Firebase dependency.
+ * Outstanding issues: None.
+ */
 package com.example.legion_events.model
 
 import com.google.firebase.Timestamp

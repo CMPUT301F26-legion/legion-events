@@ -4,7 +4,7 @@
  * Purpose: S18 owner notices: send a one-way notice to a lottery's waitlist and see every
  *   notice sent (US 02.10.01, 02.10.02).
  * Role: View in MVC; renders OwnerNoticesState and forwards input to OwnerNoticesController.
- * Outstanding issues: Messaging individual booked entrants (US 02.12.01) is a later part.
+ * Outstanding issues: None; owners message individual booked entrants from S17 (US 02.12.01).
  */
 package com.example.legion_events.view
 

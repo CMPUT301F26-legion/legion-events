@@ -4,7 +4,7 @@
  * Purpose: S19 Profiles tab: every profile with a search field, Remove profile, and Remove owner
  *   (US 03.05.01, 03.02.01, 03.07.01).
  * Role: View in MVC; renders AdminProfilesState and forwards input to AdminProfilesController.
- * Outstanding issues: Remove picture (US 03.03.01) is added by the admin images part.
+ * Outstanding issues: None; profile pictures are removed from the S19 Images tab (US 03.03.01).
  */
 package com.example.legion_events.view
 

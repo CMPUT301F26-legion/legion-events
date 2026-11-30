@@ -1,4 +1,11 @@
-/* BookingRequestTest.kt: verifies UTC stay boundaries, gaps, totals, and reviewed policy acceptance. */
+/*
+ * BookingRequestTest.kt
+ *
+ * Purpose: Unit tests for BookingRequest: UTC stay boundaries, gaps, totals, and reviewed policy
+ *   acceptance.
+ * Role: Tests the model with synthetic dates; no Android or Firebase dependency.
+ * Outstanding issues: None.
+ */
 package com.example.legion_events.model
 
 import com.google.firebase.Timestamp

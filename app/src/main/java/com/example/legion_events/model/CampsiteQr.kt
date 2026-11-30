@@ -1,3 +1,10 @@
+/*
+ * CampsiteQr.kt
+ *
+ * Purpose: Encode and decode the campsite QR text shown on S14 and scanned on S05 (US 02.02.01, 01.12.01).
+ * Role: Model in MVC; a plain text format with no Android or Firebase dependency.
+ * Outstanding issues: None.
+ */
 package com.example.legion_events.model
 
 

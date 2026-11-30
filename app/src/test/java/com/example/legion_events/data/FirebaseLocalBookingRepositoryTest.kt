@@ -1,3 +1,11 @@
+/*
+ * FirebaseLocalBookingRepositoryTest.kt
+ *
+ * Purpose: Unit tests for FirebaseLocalBookingRepository: confirming bookings, shared lotteries, and
+ *   rejecting stale, occupied, or changed requests.
+ * Role: Runs the real transaction callbacks against fakes at the Firebase SDK boundary.
+ * Outstanding issues: None.
+ */
 package com.example.legion_events.data
 
 import com.example.legion_events.model.bookingNightKeys

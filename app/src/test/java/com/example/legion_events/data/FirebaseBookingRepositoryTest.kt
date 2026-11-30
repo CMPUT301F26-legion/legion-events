@@ -1,4 +1,11 @@
-/* FirebaseBookingRepositoryTest.kt: booking ownership, atomic acceptance payloads, and recovery. */
+/*
+ * FirebaseBookingRepositoryTest.kt
+ *
+ * Purpose: Unit tests for FirebaseBookingRepository: booking ownership, atomic acceptance payloads,
+ *   and recovery after lost responses.
+ * Role: Tests the repository against mocked Firebase SDK boundaries, without a Firebase project.
+ * Outstanding issues: None.
+ */
 package com.example.legion_events.data
 
 import com.example.legion_events.model.*

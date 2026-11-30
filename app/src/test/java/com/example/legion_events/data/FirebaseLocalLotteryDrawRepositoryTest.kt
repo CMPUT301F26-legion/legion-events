@@ -1,4 +1,11 @@
-/* Tests the Android draw transaction at Firebase SDK boundaries with synthetic snapshots. */
+/*
+ * FirebaseLocalLotteryDrawRepositoryTest.kt
+ *
+ * Purpose: Unit tests for FirebaseLocalLotteryDrawRepository: deadline and entrant checks and the
+ *   atomic draw write set.
+ * Role: Tests the Android draw transaction at Firebase SDK boundaries with synthetic snapshots.
+ * Outstanding issues: None.
+ */
 package com.example.legion_events.data
 
 import android.util.SparseArray

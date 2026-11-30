@@ -1,4 +1,11 @@
-/* List controller tests use synthetic offers and delayed repository responses. */
+/*
+ * BookingOffersControllerTest.kt
+ *
+ * Purpose: Unit tests for BookingOffersController: list ordering, refresh after a decline, error
+ *   recovery, and cancellation.
+ * Role: Tests the controller with synthetic offers and delayed fake repository responses.
+ * Outstanding issues: None.
+ */
 package com.example.legion_events.controller
 
 import androidx.lifecycle.ViewModelProvider
