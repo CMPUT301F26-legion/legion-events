@@ -4,7 +4,7 @@
  * Purpose: S04: shows a campsite, its photos, ratings, reviews, and its lottery section
  *   (US 01.01.05, 01.01.06, 01.13.01, 01.13.02).
  * Role: View in MVC; renders CampsiteDetailsState.
- * Outstanding issues: The location map (S04b) is a later part.
+ * Outstanding issues: The location opens in the phone's maps app (S04b) rather than a map inside the page.
  */
 package com.example.legion_events.view
 
@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -46,6 +47,7 @@ import java.util.Locale
  * @param onRetryRatings Reloads ratings and reviews while keeping campsite information visible.
  * @param lotterySection Join controls for the campsite's open lotteries (US 01.01.06), shown below its name.
  * @param onMessageOwner Opens private chat when this is another user's campsite.
+ * @param onOpenMap Opens the location on a map and returns false if nothing can; defaults to the phone's maps app.
  */
 @Composable
 fun CampsiteDetailsScreen(
@@ -55,8 +57,11 @@ fun CampsiteDetailsScreen(
     onRetryPhotos: () -> Unit,
     onRetryRatings: () -> Unit = {},
     onMessageOwner: (() -> Unit)? = null,
+    onOpenMap: ((latitude: Double, longitude: Double, name: String) -> Boolean)? = null,
     lotterySection: @Composable () -> Unit = {},
 ) {
+    val context = LocalContext.current
+    val openMap = onOpenMap ?: { latitude, longitude, name -> openCampsiteMap(context, latitude, longitude, name) }
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -115,7 +120,14 @@ fun CampsiteDetailsScreen(
                     item { DetailSection("Amenities", site.amenities.joinToString(" · ").ifBlank { "Not provided." }) }
                     if (site.tags.isNotEmpty()) item { DetailSection("Tags", site.tags.joinToString(" · ")) }
                     site.location?.let { point ->
-                        item { DetailSection("Coordinates", String.format(Locale.CANADA, "%.5f, %.5f", point.latitude, point.longitude)) }
+                        item {
+                            DetailSection("Coordinates", String.format(Locale.CANADA, "%.5f, %.5f", point.latitude, point.longitude))
+                            var noMap by remember(site.id) { mutableStateOf(false) }
+                            OutlinedButton(onClick = { noMap = !openMap(point.latitude, point.longitude, site.name) },
+                                modifier = Modifier.padding(top = 8.dp)) { Text("Open in Maps") }
+                            if (noMap) Text("No maps app or browser on this device can open the location.",
+                                color = MaterialTheme.colorScheme.error)
+                        }
                     }
                     item { DetailSection("Campsite rules", site.rules.joinToString("\n").ifBlank { "No rules provided." }) }
                     item { DetailSection("Cancellation policy", site.cancellationPolicy.ifBlank { "Not provided." }) }
