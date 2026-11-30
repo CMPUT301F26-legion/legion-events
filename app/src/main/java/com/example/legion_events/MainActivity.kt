@@ -2,7 +2,8 @@
  * MainActivity.kt
  *
  * Purpose: Starts the app, applies the theme, and hosts the Compose navigation.
- * Role: Android entry point; creates the controllers AppNavigation needs and handles push notification taps.
+ * Role: Android entry point; creates the controllers AppNavigation needs, shows new Inbox items as phone
+ *   notifications while the app runs, and handles notification taps.
  * Outstanding issues: None.
  */
 package com.example.legion_events
@@ -43,13 +44,19 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.legion_events.controller.AppNavigation
+import com.example.legion_events.controller.InboxAlertWatcher
 import com.example.legion_events.controller.OnboardingController
 import com.example.legion_events.controller.OnboardingState
 import com.example.legion_events.controller.ThemeController
 import com.example.legion_events.controller.LocalLotteryDrawController
 import com.example.legion_events.data.FirebaseLocalLotteryDrawRepository
+import com.example.legion_events.data.FirebaseNotificationRepository
+import com.example.legion_events.data.FirebaseOwnerNoticeRepository
 import com.example.legion_events.data.FirebaseRepository
 import com.example.legion_events.data.LOTTERY_INBOX_RECIPIENT
+import com.example.legion_events.data.PreferencesAlertCursor
+import com.example.legion_events.data.observeNotificationsEnabled
+import com.example.legion_events.data.showInboxAlert
 import com.example.legion_events.data.ThemePreferences
 import com.example.legion_events.data.WelcomePreferences
 import com.example.legion_events.data.registerLotteryPushToken
@@ -57,6 +64,7 @@ import com.example.legion_events.ui.theme.DarkForest
 import com.example.legion_events.ui.theme.LegioneventsTheme
 import com.example.legion_events.ui.theme.LightBackground
 import com.example.legion_events.view.ThemeToggle
+import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
@@ -87,6 +95,14 @@ class MainActivity : ComponentActivity() {
             initializer { com.example.legion_events.controller.LocalBookingController(
                 com.example.legion_events.data.FirebaseLocalBookingRepository.instance) }
         })[com.example.legion_events.controller.LocalBookingController::class.java]
+        // Shows new Inbox items as phone notifications while the app is open or in the background.
+        val inboxAlerts = InboxAlertWatcher(
+            results = FirebaseNotificationRepository.instance::observe,
+            notices = FirebaseOwnerNoticeRepository.instance::observeReceived,
+            enabled = { observeNotificationsEnabled(FirebaseFirestore.getInstance(), it) },
+            cursor = PreferencesAlertCursor(getSharedPreferences("inbox_alerts", MODE_PRIVATE)),
+            post = { userId, alert -> showInboxAlert(applicationContext, userId, alert) },
+        )
         enableEdgeToEdge()
         setContent {
             val pushPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -110,6 +126,9 @@ class MainActivity : ComponentActivity() {
                     SnackbarResult.ActionPerformed -> if (drawError != null) localDraws.retry() else localBookings.retry()
                     SnackbarResult.Dismissed -> if (drawError != null) localDraws.dismiss() else localBookings.dismiss()
                 }
+            }
+            LaunchedEffect(profile?.uid) {
+                if (profile != null) inboxAlerts.watch(profile.uid)
             }
             LaunchedEffect(profile?.uid) {
                 if (profile == null) return@LaunchedEffect
