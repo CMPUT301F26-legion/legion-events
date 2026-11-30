@@ -50,7 +50,6 @@ digraph G {
   RatingRepository -> Rating [arrowhead=vee label="saves" taillabel="0..*" headlabel="0..*"];
   RatingDetails -> ReservationEntry [dir=back arrowtail=odiamond label="stay" taillabel="0..1" headlabel="1"];
   RatingDetails -> Rating [dir=back arrowtail=odiamond label="rating" taillabel="0..1" headlabel="0..1"];
-  Rating -> Reservation [arrowhead=none label="for past stay" taillabel="0..1" headlabel="1"];
   RatingSummaries -> Rating [arrowhead=vee label="summarizes" taillabel="0..*" headlabel="0..*"];
   RatingSummaries -> RatingSummary [arrowhead=vee label="returns" taillabel="0..*" headlabel="0..*"];
   RateStayController -> RatingRepository [arrowhead=vee label="uses" taillabel="0..*" headlabel="1"];
