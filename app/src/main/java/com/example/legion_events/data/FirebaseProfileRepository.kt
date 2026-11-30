@@ -4,9 +4,8 @@
  * Purpose: Firebase implementation of ProfileRepository, backed by users/{uid} and the anonymous
  *   Firebase Auth account.
  * Role: Data layer (MVC model access). The only place profile edits and deletion reach Firestore.
- * Outstanding issues: Waitlist entries and reservations are left behind on delete.
- *   initializeUser() still lives in FirebaseRepository and
- *   should move here.
+ * Outstanding issues: initializeUser() still lives in FirebaseRepository and should move here.
+ *   Waiting lists, offers, and upcoming stays are released by AccountCleanup before deleteProfile().
  */
 package com.example.legion_events.data
 

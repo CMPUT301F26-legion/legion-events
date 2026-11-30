@@ -62,8 +62,13 @@ data class ProfileState(
 /**
  * Loads the user's profile and handles edits, the notification opt-out, and deletion.
  * @property repository Reads and writes the signed-in user's profile.
+ * @property beforeDelete Releases what the user still holds (waiting lists, offers, upcoming stays) before
+ *   the profile is deleted, e.g. AccountCleanup.run.
  */
-class ProfileController(private val repository: ProfileRepository) : ViewModel() {
+class ProfileController(
+    private val repository: ProfileRepository,
+    private val beforeDelete: suspend () -> Unit = {},
+) : ViewModel() {
     /** State that only this controller can change. */
     private val mutableState = MutableStateFlow(ProfileState())
     /** Read-only state collected by the profile screen. */
@@ -167,6 +172,8 @@ class ProfileController(private val repository: ProfileRepository) : ViewModel()
         mutableState.value = state.value.copy(confirmingDelete = false, deleting = true, message = null)
         viewModelScope.launch {
             mutableState.value = try {
+                // Release waiting lists, offers, and upcoming stays first; a failure keeps the profile.
+                beforeDelete()
                 repository.deleteProfile()
                 state.value.copy(deleting = false, deleted = true)
             } catch (cancelled: CancellationException) {

@@ -206,6 +206,31 @@ class ProfileControllerTest {
         assertEquals("Could not delete your profile. Check your connection and retry.", controller.state.value.message)
     }
 
+    @Test
+    fun cleanupRunsBeforeDeletingAndItsFailureKeepsTheProfile() = runTest(dispatcher) {
+        val repository = FakeRepository()
+        val steps = mutableListOf<String>()
+        var failCleanup = true
+        val controller = ProfileController(repository) {
+            steps += "cleanup"
+            check(!failCleanup) { "Offline" }
+        }
+        runCurrent()
+        controller.confirmDelete()
+        runCurrent()
+        assertEquals(listOf("cleanup"), steps)
+        assertEquals(0, repository.deletes)
+        assertFalse(controller.state.value.deleted)
+        assertEquals("Could not delete your profile. Check your connection and retry.", controller.state.value.message)
+
+        failCleanup = false
+        controller.confirmDelete()
+        runCurrent()
+        assertEquals(listOf("cleanup", "cleanup"), steps)
+        assertEquals(1, repository.deletes)
+        assertTrue(controller.state.value.deleted)
+    }
+
     private class FakeRepository : ProfileRepository {
         var failLoad = false
         var failWrites = false

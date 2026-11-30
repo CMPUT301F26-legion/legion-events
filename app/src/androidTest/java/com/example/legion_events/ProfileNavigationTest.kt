@@ -27,12 +27,18 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.example.legion_events.controller.AppNavigation
 import com.example.legion_events.controller.OnboardingController
 import com.example.legion_events.data.CampsiteRepository
+import com.example.legion_events.data.LotteryEntry
+import com.example.legion_events.data.OfferRepository
 import com.example.legion_events.data.OwnerCampsiteRepository
 import com.example.legion_events.data.ProfileRepository
+import com.example.legion_events.data.ReservationEntry
+import com.example.legion_events.data.ReservationRepository
+import com.example.legion_events.data.WaitlistRepository
 import com.example.legion_events.data.UserRepository
 import com.example.legion_events.data.WelcomePreferences
 import com.example.legion_events.data.AdminRepository
 import com.example.legion_events.data.ModeratedCampsite
+import com.example.legion_events.model.BookingOffer
 import com.example.legion_events.model.Campsite
 import com.example.legion_events.model.Lottery
 import com.example.legion_events.model.Photo
@@ -75,6 +81,24 @@ class ProfileNavigationTest {
         .getSharedPreferences("profile-navigation-test", Context.MODE_PRIVATE)
     private val profiles = FakeProfiles()
     private var accounts = 0
+    /** Reads made by the pre-delete cleanup (US 01.08.01); this user has nothing left to release. */
+    private var cleanupReads = 0
+    private val waitlists = object : WaitlistRepository {
+        override suspend fun getLotteriesForCampsite(campsiteId: String) = emptyList<LotteryEntry>()
+        override suspend fun getMyEntries() = emptyList<LotteryEntry>().also { cleanupReads++ }
+        override suspend fun join(lotteryId: String) = error("Unused")
+        override suspend fun leave(lotteryId: String) = error("Nothing to leave")
+    }
+    private val offers = object : OfferRepository {
+        override suspend fun getOffer(offerId: String) = null
+        override suspend fun getOffersForCurrentUser() = emptyList<BookingOffer>().also { cleanupReads++ }
+        override suspend fun declineOffer(offerId: String): BookingOffer = error("Nothing to decline")
+    }
+    private val reservations = object : ReservationRepository {
+        override suspend fun getMyReservations() = emptyList<ReservationEntry>().also { cleanupReads++ }
+        override suspend fun getReservation(reservationId: String) = null
+        override suspend fun requestCancellation(reservationId: String): ReservationEntry = error("Nothing to cancel")
+    }
     private lateinit var navigation: NavHostController
 
     @Before
@@ -214,6 +238,7 @@ class ProfileNavigationTest {
         waitFor("Start exploring")
         compose.runOnIdle {
             assertEquals(1, profiles.deletes)
+            assertEquals(3, cleanupReads)
             assertEquals(2, accounts)
             assertEquals(false, WelcomePreferences(preferences).hasSeenWelcome())
             assertNull(navigation.previousBackStackEntry)
@@ -234,7 +259,8 @@ class ProfileNavigationTest {
             navigation = rememberNavController()
             LegioneventsTheme {
                 AppNavigation(controller, navigation, campsites, profiles = profiles,
-                    welcome = WelcomePreferences(preferences), owners = owners, admin = admin)
+                    welcome = WelcomePreferences(preferences), owners = owners, admin = admin,
+                    waitlists = waitlists, offers = offers, reservations = reservations)
             }
         }
         compose.waitUntil(5_000) {

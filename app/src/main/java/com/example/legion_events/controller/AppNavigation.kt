@@ -48,6 +48,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.legion_events.R
 import com.example.legion_events.BuildConfig
+import com.example.legion_events.data.AccountCleanup
 import com.example.legion_events.data.BookingRepository
 import com.example.legion_events.data.FirebaseBookingRepository
 import com.example.legion_events.view.BookingFlowActions
@@ -704,7 +705,7 @@ fun AppNavigation(
             composable(PROFILE_ROUTE) {
                 RequireAccount(state, controller) {
                     val profile: ProfileController = viewModel(factory = viewModelFactory {
-                        initializer { ProfileController(profiles) }
+                        initializer { ProfileController(profiles, AccountCleanup(waitlists, offers, reservations)::run) }
                     })
                     val settings by profile.state.collectAsStateWithLifecycle()
                     val image: ProfilePhotoController = viewModel(factory = viewModelFactory { initializer { ProfilePhotoController(profiles) } })
