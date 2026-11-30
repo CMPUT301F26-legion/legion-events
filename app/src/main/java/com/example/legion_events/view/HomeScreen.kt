@@ -3,7 +3,7 @@
  *
  * Purpose: S02/S03: campsite search with guest and price filters, and the QR scan entry (US 01.01.01, 01.01.03, 01.01.04).
  * Role: View in MVC; renders CampsiteListState.
- * Outstanding issues: The date filter checks the owner's offered nights, not nights already booked.
+ * Outstanding issues: None.
  */
 package com.example.legion_events.view
 

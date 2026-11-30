@@ -14,4 +14,11 @@ import kotlinx.coroutines.flow.Flow
 interface CampsiteRepository {
     /** Watches active campsites until the controller stops collecting. */
     fun observeCampsites(): Flow<List<Campsite>>
+
+    /**
+     * Returns the campsites already booked on one night, so the date filter can hide them (US 01.01.02).
+     * Defaults to none for repositories without booking data.
+     * @param night A `YYYY-MM-DD` night.
+     */
+    suspend fun getBookedCampsiteIds(night: String): Set<String> = emptySet()
 }

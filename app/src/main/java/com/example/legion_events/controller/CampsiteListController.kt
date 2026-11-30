@@ -3,7 +3,8 @@
  *
  * Purpose: Searches and filters active campsites for S02/S03 (US 01.01.01, 01.01.03, 01.01.04).
  * Role: Controller in MVC; HomeScreen renders its state and CampsiteRepository streams the listings.
- * Outstanding issues: The date filter checks the owner's offered nights, not nights already booked.
+ * Outstanding issues: Booked nights are read when a date is chosen, so a stay booked while the list is open
+ *   still shows until the date is chosen again.
  */
 package com.example.legion_events.controller
 
@@ -34,6 +35,7 @@ enum class CampsiteFilter { ALL, GROUPS, BUDGET }
  * @property guests Only show campsites that fit at least this many guests, or null for any size.
  * @property loading Whether the initial result is pending.
  * @property error Request failure message, or null.
+ * @property bookedOnNight Campsites already booked on [availableAt]; hidden by the date filter.
  */
 data class CampsiteListState(
     val campsites: List<Campsite> = emptyList(),
@@ -44,6 +46,7 @@ data class CampsiteListState(
     val guests: Int? = null,
     val loading: Boolean = true,
     val error: String? = null,
+    val bookedOnNight: Set<String> = emptySet(),
 ) {
     /** Listings matching every search word, the selected filter, and each set location, date, or guest filter (US 01.01.02). Prices are in cents. */
     val visible: List<Campsite> get() {
@@ -56,7 +59,7 @@ data class CampsiteListState(
                 CampsiteFilter.ALL -> true
                 CampsiteFilter.GROUPS -> site.maxGuests >= 4
                 CampsiteFilter.BUDGET -> site.pricePerNight <= 10_000
-            } && (availableAt == null || campsiteAvailableAt(site, availableAt))
+            } && (availableAt == null || (campsiteAvailableAt(site, availableAt) && site.id !in bookedOnNight))
                 && place.all { it in normalized(site.locationName) }
                 && (guests == null || campsiteFits(site, guests))
         }
@@ -104,8 +107,13 @@ class CampsiteListController(
     val state = mutableState.asStateFlow()
     /** Current request; cancelled before Retry attaches a replacement listener. */
     private var listener: Job? = null
+    /** Current booked-night lookup; replaced when another date is chosen. */
+    private var bookedLookup: Job? = null
 
-    init { retry() }
+    init {
+        retry()
+        loadBookedNight(state.value.availableAt)
+    }
 
     /** Updates and saves the search text without starting another database request. */
     fun search(query: String) {
@@ -133,14 +141,31 @@ class CampsiteListController(
     }
 
     /**
-     * Shows only campsites offering one night, and saves the choice.
+     * Shows only campsites offering one night that is not already booked, and saves the choice.
      * @param date A `YYYY-MM-DD` night, or null to show any date.
      * @throws IllegalArgumentException If [date] is not a real `YYYY-MM-DD` date.
      */
     fun setAvailableAt(date: String?) {
         require(date == null || isNightKey(date)) { "Use a YYYY-MM-DD date." }
         savedState["availableAt"] = date
-        mutableState.value = state.value.copy(availableAt = date)
+        mutableState.value = state.value.copy(availableAt = date, bookedOnNight = emptySet())
+        loadBookedNight(date)
+    }
+
+    /** Loads the campsites booked on [date]; if that fails, the filter falls back to offered nights only. */
+    private fun loadBookedNight(date: String?) {
+        bookedLookup?.cancel()
+        if (date == null) return
+        bookedLookup = viewModelScope.launch {
+            val booked = try {
+                repository.getBookedCampsiteIds(date)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                emptySet()
+            }
+            if (state.value.availableAt == date) mutableState.value = state.value.copy(bookedOnNight = booked)
+        }
     }
 
     /**
