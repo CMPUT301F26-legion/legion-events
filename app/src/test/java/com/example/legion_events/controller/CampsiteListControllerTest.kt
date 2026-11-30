@@ -143,6 +143,53 @@ class CampsiteListControllerTest {
         assertEquals(0, active)
     }
 
+    /** Campsites offering a night that is already booked are hidden for that night only (US 01.01.02). */
+    @Test fun dateFilterHidesCampsitesAlreadyBookedThatNight() = runTest(dispatcher) {
+        val asked = mutableListOf<String>()
+        val repository = object : CampsiteRepository {
+            override fun observeCampsites() = flowOf(offered)
+            override suspend fun getBookedCampsiteIds(night: String): Set<String> {
+                asked += night
+                return if (night == "2026-12-04") setOf("lake") else emptySet()
+            }
+        }
+        val controller = controller(repository, SavedStateHandle())
+        runCurrent()
+        controller.setAvailableAt("2026-12-04"); runCurrent()
+        assertEquals(listOf("ridge"), controller.state.value.visible.map { it.id })
+        controller.setAvailableAt("2026-12-05"); runCurrent()
+        assertEquals(listOf("lake"), controller.state.value.visible.map { it.id })
+        controller.setAvailableAt(null); runCurrent()
+        assertEquals(listOf("lake", "ridge"), controller.state.value.visible.map { it.id })
+        assertEquals(listOf("2026-12-04", "2026-12-05"), asked)
+    }
+
+    /** A restored date loads its bookings; if the lookup fails, offered nights are still shown. */
+    @Test fun restoredDateLoadsBookingsAndAFailedLookupFallsBackToOfferedNights() = runTest(dispatcher) {
+        val booked = object : CampsiteRepository {
+            override fun observeCampsites() = flowOf(offered)
+            override suspend fun getBookedCampsiteIds(night: String) = setOf("lake")
+        }
+        val restored = controller(booked, SavedStateHandle(mapOf("availableAt" to "2026-12-04")))
+        runCurrent()
+        assertEquals(listOf("ridge"), restored.state.value.visible.map { it.id })
+        store.clear()
+
+        val failing = object : CampsiteRepository {
+            override fun observeCampsites() = flowOf(offered)
+            override suspend fun getBookedCampsiteIds(night: String): Set<String> = error("Offline")
+        }
+        val fallback = controller(failing, SavedStateHandle())
+        runCurrent()
+        fallback.setAvailableAt("2026-12-04"); runCurrent()
+        assertEquals(listOf("lake", "ridge"), fallback.state.value.visible.map { it.id })
+    }
+
+    private val offered = listOf(
+        Campsite("lake", "bob", "Lake", "Jasper", 4, 5000, availableNights = listOf("2026-12-04", "2026-12-05")),
+        Campsite("ridge", "bob", "Ridge", "Hinton", 4, 5000, availableNights = listOf("2026-12-04")),
+    )
+
     private fun controller(repository: CampsiteRepository, saved: SavedStateHandle): CampsiteListController =
         ViewModelProvider.create(store, viewModelFactory {
             initializer { CampsiteListController(repository, saved) }

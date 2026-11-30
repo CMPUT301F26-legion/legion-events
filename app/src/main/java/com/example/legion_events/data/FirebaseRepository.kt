@@ -70,6 +70,11 @@ class FirebaseRepository(
     override suspend fun getCampsiteRatings(campsiteId: String): List<Rating> =
         firestore.collection("ratings").whereEqualTo("campsiteId", campsiteId).get().await().documents.mapNotNull(::readRating)
 
+    /** Reads the night locks (`bookedNights/{campsiteId}_{date}`) held for one night. */
+    override suspend fun getBookedCampsiteIds(night: String): Set<String> =
+        firestore.collection("bookedNights").whereEqualTo("date", night).get().await().documents
+            .mapNotNull { it.getString("campsiteId") }.toSet()
+
     /**
      * Watches active campsites with averages computed from saved ratings, since no backend keeps the
      * stored aggregates current. If ratings can't be read, the stored values are shown instead.
