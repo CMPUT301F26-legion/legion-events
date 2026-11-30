@@ -80,6 +80,19 @@ class OwnerNoticesControllerTest {
         assertTrue(notices.sent.isEmpty())
     }
 
+    /** A drawn lottery has nobody left waiting, so it is not offered, but its sent notices keep their name. */
+    @Test fun drawnLotteriesAreNotOfferedButKeepTheirNameInTheSentList() = runTest(dispatcher) {
+        val drawn = LOTTERY.copy(entrantCount = 1, winnersDrawn = true)
+        val open = LOTTERY.copy(id = "L2", registrationStartAt = Timestamp(5, 0), registrationEndAt = Timestamp(6, 0))
+        val notices = FakeNotices(emptyList(), listOf(drawn, open))
+        notices.sent += OwnerNotice("n0", "owner", "L1", "Before the draw", listOf("a"), Timestamp(1, 0))
+        val controller = controller(notices)
+        runCurrent()
+        assertEquals(listOf("L2"), controller.state.value.targets.map { it.id })
+        assertEquals("L2", controller.state.value.selectedLotteryId)
+        assertEquals("Two Jack Lakeside", controller.state.value.sent.single().second)
+    }
+
     /** The inbox shows notices next to lottery results, and a notice failure keeps the results. */
     @Test fun inboxShowsNoticesAndSurvivesNoticeFailure() = runTest(dispatcher) {
         val received = OwnerNotice("n1", "owner", "L1", "See you soon", listOf("alice"), Timestamp(1, 0))
@@ -104,14 +117,17 @@ class OwnerNoticesControllerTest {
             initializer { InboxController("alice", NotificationRepository { MutableStateFlow(emptyList()) }, notices) }
         })[key, InboxController::class]
 
-    /** In-memory notices for one owner with one lottery whose waitlist is [waitlist]. */
-    private open class FakeNotices(private val waitlist: List<WaitlistEntrant>) : OwnerNoticeRepository {
+    /** In-memory notices for one owner whose lotteries are [owned], each with the waitlist [waitlist]. */
+    private open class FakeNotices(
+        private val waitlist: List<WaitlistEntrant>,
+        private val owned: List<Lottery> = listOf(LOTTERY),
+    ) : OwnerNoticeRepository {
         val sent = mutableListOf<OwnerNotice>()
         val lotteries = object : LotteryRepository {
             override suspend fun createLottery(lottery: Lottery): String = error("unused")
             override suspend fun updateLottery(lottery: Lottery): Unit = error("unused")
             override suspend fun getLottery(id: String): Lottery = LOTTERY
-            override suspend fun getMyLotteries() = listOf(LOTTERY)
+            override suspend fun getMyLotteries() = owned
             override suspend fun getWaitlist(lotteryId: String) = waitlist
         }
 
